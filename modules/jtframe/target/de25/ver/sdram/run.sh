@@ -27,6 +27,7 @@ L32="-DLEN0=32 -DLEN1=32 -DLEN2=32 -DLEN3=32"
 L64="-DLEN0=16 -DLEN1=32 -DLEN2=64 -DLEN3=64 -DJTFRAME_BA0_LEN=16 -DJTFRAME_BA2_LEN=64 -DJTFRAME_BA3_LEN=64"
 AP="-DJTFRAME_BA0_AUTOPRECH=1 -DJTFRAME_BA1_AUTOPRECH=1 -DJTFRAME_BA2_AUTOPRECH=1 -DJTFRAME_BA3_AUTOPRECH=1"
 HI="-DJTFRAME_SDRAM96"
+S180="-DJTFRAME_180SHIFT=1"
 CPS="-DLEN0=64 -DLEN1=32 -DLEN2=64 -DLEN3=64 -DJTFRAME_BA0_LEN=64 -DJTFRAME_BA2_LEN=64 -DJTFRAME_BA3_LEN=64 -DJTFRAME_BA0_AUTOPRECH=1"
 S64=$hdl/sdram/jtframe_sdram64.v
 CHIP=$here/sdram_strict.v
@@ -55,16 +56,20 @@ clocks() {
     }
 }
 
-pads() {   # which pad delays (clock out + data in) each clock takes
+pads() {   # which pad delays (clock out + data in) each clock and phase takes
+    # 56 MHz breaks tRCD and tRP by 0.14 ns. This chip allows that, so that the read window alone shows
+    sed 's/tRCD=18.0, tRP=18.0/tRCD=17.8, tRP=17.8/' "$CHIP" > "$out/chip56.v"
     # shellcheck disable=SC2086
-    for f in "48 20.8333 5.555 clk_ph" "96 10.4167 5.208 clk $HI"; do
-        set -- $f; mhz=$1 per=$2 ph=$3 cap=$4 def=${5:-}
-        good=""
-        for d in 0.2 1 1.4 2 3 4 5 6 7 8 9 11; do
+    for f in "48 20.8333 5.555 clk_ph" "96 10.4167 3.2 clk $HI" "96 10.4167 4.2 clk $HI" "96 10.4167 5.208 clk $HI" \
+             "96 10.4167 6.2 clk $HI" "56 17.8571 8.929 clk $S180" "56 17.8571 11.905 clk $S180" "56 17.8571 12.65 clk $S180"; do
+        set -- $f; mhz=$1 per=$2 ph=$3 cap=$4; shift 4
+        good="" chip=$CHIP
+        [ "$mhz" = 56 ] && chip=$out/chip56.v
+        for d in 0.2 1 2 3 3.3 3.6 3.9 4.3 5 6 7 7.4 7.8 8.4 9.1 11; do
             in=$(awk "BEGIN{print $d/2}")
-            if one "p$mhz-$d" "$per" "$ph" "$cap" "$in" "$in" 200 "$S64" "$CHIP" $L32 $def; then good="$good $d"; fi
+            if one "p$mhz-$ph-$d" "$per" "$ph" "$cap" "$in" "$in" 200 "$S64" "$chip" $L32 "$@"; then good="$good $d"; fi
         done
-        echo "pads $mhz MHz: clean with a round trip of$good ns"
+        echo "pads $mhz MHz, SDRAM clock at $ph ns: clean with a round trip of$good ns"
         [ -n "$good" ] || bad=1
     done
 }
@@ -75,7 +80,7 @@ faults() {   # the model must see each planted fault
     sed 's/dq_oe  <= wr_cycle;/dq_oe  <= 1;/' "$S64" > "$out/f_oe.v"
     want PASS "no fault, 48 MHz" f0 20.8333 5.555 clk_ph 3 2 200 "$S64" "$CHIP" $L32
     want PASS "no fault, 96 MHz" f9 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L32 $HI
-    want FAIL "56 MHz, 180 degrees: tRCD and tRP of 17.86 ns" c56 17.857 8.929 clk 3 2 200 "$S64" "$CHIP" $L32
+    want FAIL "56 MHz, 180 degrees: tRCD and tRP of 17.86 ns" c56 17.857 8.929 clk 5 4 200 "$S64" "$CHIP" $L32 $S180
     sed 's/`ifdef MISTER_DE25/`ifdef NEVER/' "$hdl/sdram/jtframe_sdram64_rfsh.v" > "$out/f_rfsh.v"
     RFSH=$out/f_rfsh.v
     want FAIL "fault: the refresh time of the other boards at 96 MHz" f7 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L32 $HI
