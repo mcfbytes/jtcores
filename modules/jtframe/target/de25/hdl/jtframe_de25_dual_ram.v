@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-// The array behind jtframe_dual_ram on the DE25-Nano, one form for each relation of its two clocks (CLK).
-// The values are in target/de25/NOTES.md, "RAMs with two clocks"
+// The array behind jtframe_dual_ram, one form for each relation of its two clocks (CLK, see target/de25/NOTES.md).
+// The idea of using the fast clock is from asturur's port (github.com/asturur/test_b_2, GPL-3.0)
 
 module jtframe_de25_dual_ram #(parameter DW=8, AW=10,
     SYNFILE="",

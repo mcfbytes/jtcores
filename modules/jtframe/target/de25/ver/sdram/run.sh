@@ -27,6 +27,7 @@ L32="-DLEN0=32 -DLEN1=32 -DLEN2=32 -DLEN3=32"
 L64="-DLEN0=16 -DLEN1=32 -DLEN2=64 -DLEN3=64 -DJTFRAME_BA0_LEN=16 -DJTFRAME_BA2_LEN=64 -DJTFRAME_BA3_LEN=64"
 AP="-DJTFRAME_BA0_AUTOPRECH=1 -DJTFRAME_BA1_AUTOPRECH=1 -DJTFRAME_BA2_AUTOPRECH=1 -DJTFRAME_BA3_AUTOPRECH=1"
 HI="-DJTFRAME_SDRAM96"
+CPS="-DLEN0=64 -DLEN1=32 -DLEN2=64 -DLEN3=64 -DJTFRAME_BA0_LEN=64 -DJTFRAME_BA2_LEN=64 -DJTFRAME_BA3_LEN=64 -DJTFRAME_BA0_AUTOPRECH=1"
 S64=$hdl/sdram/jtframe_sdram64.v
 CHIP=$here/sdram_strict.v
 want() {   # want <PASS|FAIL> <what> then one's arguments
@@ -44,11 +45,13 @@ clocks() {
     want PASS "48 MHz, 32-bit reads" c48 20.8333 5.555 clk_ph 3 2 1000 "$S64" "$CHIP" $L32
     want PASS "48 MHz, 16/32/64-bit reads" c48l 20.8333 5.555 clk_ph 3 2 1000 "$S64" "$CHIP" $L64
     want PASS "48 MHz, auto-precharge" c48a 20.8333 5.555 clk_ph 3 2 1000 "$S64" "$CHIP" $L32 $AP
+    want PASS "49.15 MHz, 32-bit reads" c49 20.347 5.549 clk_ph 3 2 1000 "$S64" "$CHIP" $L32
     want PASS "50.35 MHz, 32-bit reads" c50 19.862 4.965 clk_ph 3 2 1000 "$S64" "$CHIP" $L32
     want PASS "53.37 MHz, 32-bit reads" c53 18.739 5.495 clk_ph 3 2 1000 "$S64" "$CHIP" $L32
     want PASS "96 MHz, 180 degrees, 32-bit reads" c96 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L32 $HI
     want PASS "96 MHz, 180 degrees, 16/32/64-bit reads" c96l 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L64 $HI
     want PASS "96 MHz, 180 degrees, auto-precharge" c96a 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L64 $HI $AP
+    want PASS "96 MHz, 180 degrees, cps1's set-up" cps1 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $CPS $HI
     }
 }
 

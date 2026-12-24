@@ -6,7 +6,8 @@
 
 module sdram_strict #(parameter
     CW=10,          // column bits
-    ROWS_SIM=6      // row bits kept, the bench uses no more
+    ROWS_SIM=6,     // row bits kept, the bench uses no more
+    ROWS_ALL=0      // 1: other rows may come too, and share the places of these
 )(
     input             clk,
     input             cke,
@@ -46,7 +47,11 @@ function [15:0] hash( input [AW-1:0] k );
 endfunction
 
 function [AW-1:0] key( input [1:0] b, input [12:0] r, input [CW-1:0] c );
-    key = { b, r[ROWS_SIM-1:0], c };
+    reg [ROWS_SIM-1:0] f;   // the row bits that are not kept, over the others
+    begin
+        f   = (r>>ROWS_SIM)<<(ROWS_SIM-4);
+        key = { b, r[ROWS_SIM-1:0]^f, c };
+    end
 endfunction
 
 task err( input [8*44-1:0] msg );
@@ -134,7 +139,7 @@ always @(posedge clk) begin
                 if( now-t_pre[ba]<tRP )      err("tRP");
                 if( now-t_act[ba]<tRC )      err("tRC");
                 if( now-t_lastact<tRRD )     err("tRRD");
-                if( |a[12:ROWS_SIM] )        err("row outside the bench's range");
+                if( |a[12:ROWS_SIM] && !ROWS_ALL ) err("row outside the bench's range");
                 open[ba]=1; row[ba]=a; t_act[ba]=now; t_lastact=now;
             end
             4'b0101, 4'b0100: begin
