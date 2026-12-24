@@ -11,7 +11,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,7 +36,7 @@ func extract_section(line string, target string, section *string) (bool, error) 
 	sections := strings.SplitSeq(strings.TrimSpace(line[1:idx]), "|")
 	for name := range sections {
 		*section = strings.TrimSpace(name)
-		found, e := filepath.Match(*section, target)
+		found, e := match_section(*section, target)
 		if found {
 			*section = target
 			return true, nil
@@ -121,6 +120,10 @@ func read_macros(core, target string, extra ...string) error {
 // macros need the defaults, and the regression removal needs the LF buffer
 // decision of make_mr_lf_bram_macro
 func derive_macros(core, target string) error {
+	if e := check_de25(core, target); e != nil {
+		return e
+	}
+	remove_analog_only(target)
 	make_credits_pages(core)
 	make_mr_lf_bram_macro(target)
 	remove_lf_buffer_rotation_conflict()
@@ -176,7 +179,7 @@ func derive_macros(core, target string) error {
 }
 
 func remove_regression_without_hdmi(target string) {
-	if target == "mister" && IsSet("MISTER_DEBUG_NOHDMI") {
+	if is_mister_like(target) && IsSet("MISTER_DEBUG_NOHDMI") {
 		Remove(JTFRAME_REGRESSION)
 	}
 }
@@ -185,7 +188,7 @@ func remove_regression_without_hdmi(target string) {
 // DDR continuously for video (LF buffer in DDR or game DDR) have no room for
 // it, so they lose regression. Must run after make_mr_lf_bram_macro.
 func remove_regression_with_ddr_video(target string) {
-	if target != "mister" {
+	if !is_mister_like(target) {
 		return
 	}
 	lf_ddr := IsSet("JTFRAME_LF_BUFFER") && !IsSet("JTFRAME_MR_LF_BRAM")
@@ -201,7 +204,7 @@ func remove_lf_buffer_rotation_conflict() {
 }
 
 func make_mr_lf_bram_macro(target string) {
-	if target == "mister" && IsSet("JTFRAME_LF_BUFFER") && IsSet("JTFRAME_VERTICAL") {
+	if is_mister_like(target) && IsSet("JTFRAME_LF_BUFFER") && IsSet("JTFRAME_VERTICAL") {
 		Set("JTFRAME_MR_LF_BRAM", "")
 	}
 }
@@ -364,7 +367,7 @@ func set_separator(target string) {
 	switch target {
 	case "mist", "sidi", "neptuno":
 		separator = ""
-	case "mister", "sidi128":
+	case "mister", de25, "sidi128":
 		separator = "-;"
 	}
 	Set("SEPARATOR", separator)
@@ -482,21 +485,21 @@ func make_clocks(target string) (mclk int, e error) {
 			freq = 7159090
 		case "JTFRAME_PLL6048":
 			switch target {
-			case "mister":
+			case "mister", de25:
 				freq = 6047453 // ideally 6.048000
 			default:
 				freq = 6048000 // 27 MHz*224/125/8
 			}
 		case "JTFRAME_PLL6144":
 			switch target {
-			case "mister":
+			case "mister", de25:
 				freq = 6143465 // ideally 6.144000
 			default:
 				freq = 6144230 // 27 MHz*71/39/8
 			}
 		case "JTFRAME_PLL6293":
 			switch target {
-			case "mister":
+			case "mister", de25:
 				freq = 6293402 // ideally 6.293700
 			default:
 				freq = 6289772 // 27 MHz*41/22/8
@@ -505,7 +508,7 @@ func make_clocks(target string) (mclk int, e error) {
 			freq = 6442901
 		case "JTFRAME_PLL6671":
 			switch target {
-			case "mister":
+			case "mister", de25:
 				freq = 6670673 // ideally 6.671000
 			default:
 				freq = 6673295 // 27 MHz*87/44/8

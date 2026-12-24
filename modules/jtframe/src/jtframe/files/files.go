@@ -206,6 +206,9 @@ func (fl *file_list) find_paths(jtfile JTFiles, order []string) (filepaths []str
 	filepaths = make([]string, 0, 32)
 	for _, path_alias := range ordered_aliases(jtfile, order) {
 		content := jtfile[path_alias]
+		if e := check_private(fl.args.Target, path_alias); e != nil {
+			return nil, e
+		}
 		basepath, e := get_base_path(path_alias)
 		if e != nil {
 			return nil, e
