@@ -195,7 +195,11 @@ jtframe_ram #(.AW(13)) u_ram(
     .q      ( ram_dout  )
 );
 
+`ifdef MISTER_DE25
+jtframe_dual_ram #(.DE25_CLK(3),.AW(11)) u_shared(
+`else
 jtframe_dual_ram #(.AW(11)) u_shared(
+`endif
     .clk0   ( clk_cpu   ),
     .clk1   ( clk       ),
     // Main CPU

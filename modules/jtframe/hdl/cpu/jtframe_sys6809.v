@@ -171,6 +171,9 @@ endmodule
 // Do not use with cen set to 1
 
 module jtframe_sys6809_dma #( parameter
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate, clk0=clk, clk1=dma_clk: target/de25/NOTES.md
+`endif
     RAM_AW   = 12,
     RECOVERY = 1,   // Recover clock cycles if needed
     KONAMI   = 0,   // Enable Konami-1/2 mode
@@ -245,7 +248,11 @@ module jtframe_sys6809_dma #( parameter
 
     generate
         if( RAM_AW != 0 ) begin
+`ifdef MISTER_DE25
+            jtframe_dual_ram #(.DE25_CLK(DE25_CLK),.AW(RAM_AW)) u_ram(
+`else
             jtframe_dual_ram #(.AW(RAM_AW)) u_ram(
+`endif
                 // CPU access
                 .clk0   ( clk         ),
                 .data0  ( cpu_dout    ),

@@ -238,7 +238,11 @@ end
 localparam [15:0] LFBUF_CLR = `ifndef JTFRAME_LFBUF_CLR 0 `else `JTFRAME_LFBUF_CLR `endif ;
 
 // collect input data
+`ifdef MISTER_DE25
+jtframe_dual_ram #(.DE25_CLK(0),.DW(16),.AW(HW+1)) u_linein(
+`else
 jtframe_dual_ram #(.DW(16),.AW(HW+1)) u_linein(
+`endif
     // Write to big RAM and delete
     .clk0   ( clk_ctrl      ),
     .data0  ( LFBUF_CLR     ),

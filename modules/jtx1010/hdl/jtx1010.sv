@@ -38,8 +38,12 @@ wire [ 4:0] st;
 wire [15:0] keyon /* verilator public */;
 wire [15:0] pcm_l, pcm_r, wav_l, wav_r,mux_l;
 wire [ 7:0] cfg_data, wav_data, env_data;
+`ifdef MISTER_DE25
+wire [11:0] wav_addr, env_addr; // u_wav_fsm drives them: a variable must not have a first value too
+`else
 reg  [11:0] wav_addr=0; // not implemented
 reg  [11:0] env_addr=0; // not implemented
+`endif
 reg         cfg_we, kon;
 wire        up;
 

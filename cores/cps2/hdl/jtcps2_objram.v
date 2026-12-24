@@ -109,7 +109,11 @@ always @(posedge clk_gfx) begin
     clr_addr <= clr_addr+1'd1;
 end
 
+`ifdef MISTER_DE25
+jtframe_dualwr_ram16 #(.DE25_CLK(0),.AW(AW-2)) u_x(
+`else
 jtframe_dualwr_ram16 #(.AW(AW-2)) u_x(
+`endif
     .clk0       ( clk_cpu      ),
     .clk1       ( clk_gfx      ),
     // Port 0: CPU
@@ -123,7 +127,11 @@ jtframe_dualwr_ram16 #(.AW(AW-2)) u_x(
     .q1         ( obj_x        )
 );
 
+`ifdef MISTER_DE25
+jtframe_dualwr_ram16 #(.DE25_CLK(0),.AW(AW-2)) u_y(
+`else
 jtframe_dualwr_ram16 #(.AW(AW-2)) u_y(
+`endif
     .clk0       ( clk_cpu      ),
     .clk1       ( clk_gfx      ),
     // Port 0: CPU

@@ -30,13 +30,19 @@ SYS_VIDEO = ('video_freak.sv', 'video_mixer.sv', 'video_freezer.sv', 'gamma_corr
              'scandoubler.v', 'hq2x.sv')
 # macros for the config string, simulations or jtframe itself, that no HDL file reads
 NOT_HDL = {'SEPARATOR', 'CORE_OSD', 'TARGET', 'MISTER_EXTRA', 'JTFRAME_PLLSIM'}
-# Submodule files that need a change here: a net used before its declaration is an implicit 1-bit wire
-FIXES = {'jt12_top.v': [
-    ('wire    [13:0]  op_result_hd;\n', ''),
-    ("parameter use_lfo=1, use_ssg=0,", "wire    [13:0]  op_result_hd; // moved up by JTFRAME's de25 target, before its first use\n"
-     "parameter use_lfo=1, use_ssg=0,")]}
+# RAMs with two clocks: the names of their clocks and of the second port's write enable
+DUAL = {'jtframe_dual_ram': ('clk0', 'clk1', 'we1'), 'jtframe_dual_nvram': ('clk0', 'clk1', 'we_b'),
+        'jtframe_dual_nvram16': ('clk0', 'clk1', 'we1b'), 'jtframe_sys6809_dma': ('clk', 'dma_clk', 'dma_we')}
+DUAL.update({k: DUAL['jtframe_dual_ram'] for k in ('jtframe_dual_ram_cen', 'jtframe_dual_ram16', 'jtframe_dual_ram32',
+                                                   'jtframe_dualwr_ram', 'jtframe_dualwr_ram16')})
+NEST = r'\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)'
+INSTANCE = re.compile(r'\b(%s)\b(\s*#\s*(%s))?\s*(\w+)\s*(%s)\s*;' % ('|'.join(sorted(DUAL, key=len, reverse=True)), NEST, NEST))
+# macros of the project file that JTFRAME does not list
+BOARD = {'MISTER_DE25'}
+# what comes before the start of a statement
+STATEMENT = (';', ')', 'begin', 'end', 'endcase', 'endfunction', 'endtask', 'generate', 'endgenerate', 'else')
 INCLUDE = re.compile(r'^[^/\n]*`include\s+"([^"]+)"', re.M)
-DATAFILE = re.compile(r'"([\w.-]+\.(?:hex|mem|bin|mif))"')
+DATAFILE = re.compile(r'"([\w.-]+\.(?:hex|mem|bin|mif|uc))"')
 
 
 def die(msg):
@@ -63,6 +69,180 @@ def write(path, text):
 
 def git(*args):
     return subprocess.run(('git', '-C', JTROOT) + args, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+
+
+def blank(text):
+    """the text with spaces for its comments and in its strings, so that places in it stay the same"""
+    return re.sub(r'/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"', lambda m: re.sub(r'[^\n"]', ' ', m.group(0))
+                  if m.group(0)[0] == '"' else re.sub(r'[^\n]', ' ', m.group(0)), text, flags=re.S)
+
+
+def live(text, macros):
+    """the text with spaces for its comments, its conditions and all that these leave out"""
+    text, out, pos, stack = blank(text), [], 0, []
+    known = set(macros)
+
+    def keep(part):
+        out.append(part if all(on for on, _ in stack) else re.sub(r'[^\n]', ' ', part))
+
+    for m in re.finditer(r'`(ifdef|ifndef|elsif|else|endif|define|undef)\b[ \t]*(\w*)', text):
+        keep(text[pos:m.start()])
+        pos, word, name = m.end(), m.group(1), m.group(2)
+        if word in ('define', 'undef'):
+            if all(on for on, _ in stack):
+                (known.add if word == 'define' else known.discard)(name)
+            out.append(m.group(0))
+            continue
+        if word in ('else', 'endif'):
+            pos = m.start() + 1 + len(word)
+        out.append(' ' * (pos - m.start()))
+        if word in ('ifdef', 'ifndef'):
+            on = (name in known) == (word == 'ifdef')
+            stack.append((on, on))
+        elif not stack:
+            die('`%s without a condition' % word)
+        elif word == 'elsif':
+            on = not stack[-1][1] and name in known
+            stack[-1] = (on, on or stack[-1][1])
+        elif word == 'else':
+            stack[-1] = (not stack[-1][1], True)
+        else:
+            stack.pop()
+    keep(text[pos:])
+    return ''.join(out)
+
+
+def early(text, macros, include):
+    """Moves up the declarations of the nets that a module uses before it declares them: Quartus Prime Pro makes a
+    1-bit net at some of these first uses and drops the declaration. include(name) gives the text of an include file.
+    Returns the new text and the names moved"""
+    code = re.sub(r'"[^"\n]*"', lambda m: ' ' * len(m.group(0)), live(text, macros))
+    files = [(m.start(), m.group(1)) for m in INCLUDE.finditer(text) if code.find('`include', m.start(), m.end()) >= 0]
+    edits, moved = [], []
+    for mod in re.finditer(r'\bmodule\b.*?\bendmodule\b', code, re.S):
+        top = mod.start()
+        nest, scopes, decl, own, const, body = 0, [], [], [], {}, None
+        tokens = [(t.group(0), top + t.start()) for t in re.finditer(r"[\w$]+|`\w+|'\w+|[^\s\w]", mod.group(0))]
+        k = 0
+        while k < len(tokens):
+            w, at = tokens[k]
+            if w in '([{':
+                nest += 1
+            elif w in ')]}':
+                nest -= 1
+            elif body is None:
+                if w == ';' and not nest and not re.search(r'\bimport\b[^;]*$', code[top:at]):
+                    body = at + 1
+                    scopes.append(body)
+            elif w in ('begin', 'case', 'casex', 'casez', 'function', 'task', 'fork'):
+                label = re.match(r'\s*:\s*\w+', code[at + len(w):]) if w == 'begin' else None
+                scopes.append(at + len(w) + (label.end() if label else 0))
+            elif w in ('end', 'endcase', 'endfunction', 'endtask', 'join'):
+                scopes.pop()
+            elif not nest and w in ('wire', 'reg', 'logic', 'integer', 'localparam', 'parameter') and (
+                    tokens[k - 1][0] in STATEMENT or tokens[k - 1][0][0] == '`' or tokens[k - 2][0] == ':'):
+                first = k
+                while tokens[k][0] != ';':
+                    k += 1
+                if w in ('localparam', 'parameter'):
+                    for name in re.findall(r'(\w+)\s*=(?!=)', code[at:tokens[k][1]]):
+                        const.setdefault(name, tokens[k][1] + 1)
+                        if len(scopes) == 1:
+                            own.append((name, at, tokens[k][1]))
+                else:
+                    decl.append((w, at, tokens[k][1], tokens[first:k], scopes[-1]))
+            k += 1
+        if body is None:
+            continue
+        # where each name comes up
+        used = {}
+        for k, (w, at) in enumerate(tokens):
+            if at >= body and re.match(r'[A-Za-z_]', w) and tokens[k - 1][0] != '.':
+                used.setdefault(w, []).append(at)
+        for at, name in files:
+            if body <= at < mod.end():
+                for w in re.findall(r'(?<![.\w`])[A-Za-z_]\w*', blank(include(name))):
+                    used.setdefault(w, []).append(at)
+        for name, at, end in own:
+            if min(used.get(name, [at])) >= at:
+                continue
+            words = re.findall(r'[A-Za-z_]\w*', code[at:end])
+            if code[at:end].count('=') != 1 or [w for w in words if w in const and w != name]:
+                die('the constant %s is used before its declaration' % name)
+            edits += [(body, body, '\n%s;' % code[at:end]), (at, end + 1, '')]
+            const[name] = body
+            moved.append(name)
+        for kind, at, end, toks, scope in decl:
+            # the parts of the statement: its type, then the names with their ranges and values
+            parts, nest, start = [], 0, None
+            for w, p in toks[1:] + [(',', end)]:
+                if w in '([{':
+                    nest += 1
+                elif w in ')]}':
+                    nest -= 1
+                elif not nest and start is None and re.match(r'[A-Za-z_]', w) and w not in ('signed', 'unsigned', 'reg', 'logic'):
+                    start = p
+                    if not parts:
+                        kind = code[at:p]
+                elif not nest and w == ',':
+                    parts.append(code[start:p])
+                    start = None
+            names = [re.match(r'\w+', x).group(0) for x in parts]
+            first = {n: min([p for p in used.get(n, ()) if p >= scope] + [at]) for n in names}
+            late = [n for n in names if first[n] < at]
+            if not late:
+                continue
+            if re.search(r'`(if|els|end)|"', text[at:end]):
+                die('%s is used before its declaration, which this script cannot move' % late[0])
+            new, rest = [], []
+            for n, x in zip(names, parts):
+                g = re.fullmatch(r'([^=]*?)\s*=\s*(.*)', x, re.S)
+                if g and kind.split()[0] == 'wire':
+                    new.append(g.group(1))
+                    rest.append('assign %s = %s;' % (n, g.group(2)))
+                else:
+                    new.append(x.rstrip())
+            # after the constants that it needs
+            place = max([scope] + [const[w] for w in re.findall(r'[A-Za-z_]\w*', kind + ','.join(new)) if w in const])
+            if place > min(first[n] for n in late):
+                die('%s is used before its declaration, which needs a constant that comes later' % late[0])
+            edits.append((place, place, '\n%s%s;' % (kind, ', '.join(new))))
+            edits.append((at, end + 1, ' '.join(rest)))
+            moved += late
+    for a, b, new in sorted(edits, key=lambda x: x[0], reverse=True):
+        text = text[:a] + new + text[b:]
+    return text, moved
+
+
+def ram_clocks(text, macros):
+    """gives each RAM with two clock names the parameter that hdl/jtframe_de25_dual_ram.v needs.
+
+    Returns the new text, the instances changed and those that need a DE25_CLK of their own in the source"""
+    edits, done, unknown = [], [], []
+    code = live(text, macros)
+    seen = {m.start() for m in INSTANCE.finditer(code)}
+    for m in re.finditer(r'(\bmodule\s+)?\b(%s)\b' % '|'.join(sorted(DUAL, key=len, reverse=True)), code):
+        if not m.group(1) and m.start() not in seen:
+            unknown.append('%s in line %d, which this script cannot read' % (m.group(2), code.count('\n', 0, m.start()) + 1))
+    for m in INSTANCE.finditer(code):
+        module, params, name, ports = m.group(1), m.group(3), m.group(4), m.group(5)
+        if name == 'if' or (params and 'DE25_CLK' in params):
+            continue
+        pin = dict((k, re.sub(r'\s+', '', v)) for k, v in re.findall(r'\.(\w+)\s*\(((?:[^()]|%s)*)\)' % NEST, ports))
+        c0, c1, we = (pin.get(x, '') for x in DUAL[module])
+        if c0 and c0 == c1:
+            continue
+        if not re.fullmatch(r"(\d+)?('[sS]?[bdhoBDHO]?)?0*", we) or not c0 or not c1:
+            unknown.append('%s %s (%s, %s)' % (module, name, c0, c1))
+        elif params and not re.match(r'\(\s*\.', params):
+            unknown.append('%s %s (parameters without names)' % (module, name))
+        else:
+            at = m.start(3) + 1 if params else m.end(1)
+            edits.append((at, '.DE25_CLK(1),' if params else ' #(.DE25_CLK(1))'))
+            done.append(name)
+    for at, new in reversed(edits):
+        text = text[:at] + new + text[at:]
+    return text, done, unknown
 
 
 class Export:
@@ -121,10 +301,17 @@ class Export:
         self.jtframe('mmr', core)
         if os.path.exists(os.path.join(cfg, 'msg')):
             self.jtframe('msg', core)
-        if 'jt%s_header.v' % core in read(os.path.join(cfg, 'files.yaml')):
-            self.jtframe('mra', core, '--skipROM', '--skipPocket', '--skipMRA')      # it writes hdl/jt<core>_header.v
+        # jt<core>_header.v is written by jtframe mra. files.yaml names it, reaches it with a * or leaves it out
+        hdl = os.path.join(CORES, core, 'hdl')
+        header = os.path.join(hdl, 'jt%s_header.v' % core)
+        uses = any(re.search(r'\bjt%s_header\b' % core, blank(read(os.path.join(hdl, f)))) for f in (os.listdir(hdl) if os.path.isdir(hdl) else ())
+                   if f.endswith(('.v', '.sv')) and f != os.path.basename(header))
+        if uses:
+            self.jtframe('mra', core, '--skipROM', '--skipPocket', '--skipMRA')
         self.jtframe('files', 'syn', core, '--target=de25')
         self.files = self.qip(os.path.join(self.tmp, 'files.qip'))
+        if uses and header not in self.files:
+            self.files.append(header)
         other = os.path.join(self.tmp, 'mister')
         os.mkdir(other)
         self.jtframe('files', 'syn', core, '--target=mister', cwd=other)
@@ -167,7 +354,7 @@ class Export:
             die('files of a kind this target does not know:\n  ' + '\n  '.join(bad))
         self.hdl = [f for f in self.files if not f.endswith('.sdc')]
         core_hdl = os.path.join(CORES, self.core, 'hdl')
-        self.search = [self.gen, core_hdl, os.path.join(JTFRAME, 'hdl', 'inc'), os.path.join(JTFRAME, 'hdl')]
+        self.search = [self.tmp, self.gen, core_hdl, os.path.join(JTFRAME, 'hdl', 'inc'), os.path.join(JTFRAME, 'hdl')]
         self.names = []
         for f in self.hdl:
             name = os.path.basename(f)
@@ -175,12 +362,6 @@ class Export:
                 name = os.path.basename(os.path.dirname(f)) + '_' + name
             self.place(f, name)
             self.names.append(name)
-            for old, new in FIXES.get(name, ()):
-                dst = os.path.join(self.out, 'rtl', name)
-                text = read(dst)
-                if text.count(old) != 1:
-                    die('the change for %s does not apply: look at FIXES again' % name)
-                write(dst, text.replace(old, new))
         # include files, and those that they include
         todo, seen, data = list(self.hdl), set(), {}
         while todo:
@@ -193,7 +374,11 @@ class Export:
                 data.setdefault(name, f)
             if f.endswith('.vhd'):
                 continue
-            for name in INCLUDE.findall(text):
+            code = live(text, set(self.m) | BOARD)
+            for m in INCLUDE.finditer(text):
+                name = m.group(1)
+                if code.find('`include', m.start(), m.end()) < 0:
+                    continue
                 if name == 'jtframe_cfgstr.vh' or os.path.exists(os.path.join(self.out, name)):
                     continue
                 for d in [os.path.dirname(f)] + self.search:
@@ -202,13 +387,48 @@ class Export:
                         todo.append(os.path.join(d, name))
                         break
                 else:
-                    self.absent.append('include file %s of %s' % (name, os.path.basename(f)))
+                    die('%s includes %s, which is nowhere' % (os.path.relpath(f, JTROOT), name))
         self.data(data, core_hdl)
+        self.rams()
+        self.declarations()
+
+    def declarations(self):
+        """a net used before its declaration can become a 1-bit wire, see early()"""
+        self.moved, folder = [], os.path.join(self.out, 'rtl')
+
+        def include(name):
+            f = os.path.join(folder, name)
+            return read(f) if os.path.exists(f) else ''
+        for name in sorted(self.names):
+            if name.endswith('.vhd'):
+                continue
+            text = read(os.path.join(folder, name))
+            new, moved = early(text, set(self.m) | BOARD, include)
+            if moved:
+                write(os.path.join(folder, name), new)
+                self.moved += ['%s:%s' % (name, x) for x in moved]
+
+    def rams(self):
+        """Agilex 5 has no RAM with two write ports on two clocks, so each instance must say how its clocks relate"""
+        self.ram_edits, unknown = [], []
+        folder = os.path.join(self.out, 'rtl')
+        for name in sorted(os.listdir(folder)):
+            if name.endswith('.vhd'):
+                continue
+            text = read(os.path.join(folder, name))
+            new, done, bad = ram_clocks(text, set(self.m) | BOARD)
+            if new != text:
+                write(os.path.join(folder, name), new)
+            self.ram_edits += ['%s:%s' % (name, x) for x in done]
+            unknown += ['%s: %s' % (name, x) for x in bad]
+        if unknown:
+            die('RAMs that both ports write, on clocks with two names. Each needs a DE25_CLK in the source, '
+                'see "RAMs with two clocks" in NOTES.md:\n  ' + '\n  '.join(unknown))
 
     def active(self, text):
         """the text without comments and without what this project's macros leave out"""
         text = re.sub(r'(`(?:ifdef|ifndef|elsif)\s+\w+|`(?:else|endif)\b)', r'\n\1\n', re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S))
-        out = qfiles.preprocess(text, set(self.m) | {'MISTER_DE25'})
+        out = qfiles.preprocess(text, set(self.m) | BOARD)
         return out if isinstance(out, str) else '\n'.join(out)
 
     def data(self, names, core_hdl):
@@ -285,8 +505,6 @@ class Export:
 
     def project(self, sdcs):
         name = self.m['CORENAME'].lower() + '_DE25'
-        if self.core in read(os.path.join(HERE, 'ram1clk')).splitlines():
-            self.m['JTFRAME_DE25_RAM1CLK'] = '1'
         self.rev = name
         for ext in ('qpf', 'qsf'):
             write(os.path.join(self.out, name + '.' + ext),
@@ -346,7 +564,9 @@ class Export:
             'core       ' + self.core, 'jtcores    ' + git('rev-parse', 'HEAD') + (' with local changes' if changed else ''),
             'framework  ' + read(os.path.join(FW, 'COMMIT')).strip(), 'mode       ' +
             ('debug' if self.args.debug else 'release'), 'def        ' + (self.args.define or '-'),
-            'undef      ' + (self.args.undef or '-'), 'clocks     ' + clocks, 'submodules'] + mods +
+            'undef      ' + (self.args.undef or '-'), 'clocks     ' + clocks, 'read-only  ' +
+            (' '.join(self.ram_edits) or '-') + ' (second ports of RAMs, marked DE25_CLK(1))', 'moved      ' +
+            (' '.join(self.moved) or '-') + ' (declarations, to before the first use)', 'submodules'] + mods +
             ['content    sha256 ' + tree.hexdigest()]) + '\n')
 
     def finish(self, out):

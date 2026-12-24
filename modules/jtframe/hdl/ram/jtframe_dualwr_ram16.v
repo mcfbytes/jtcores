@@ -3,6 +3,9 @@
  * Date: 11-12-2026 */
 
 module jtframe_dualwr_ram16 #(parameter AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="",
     SIMHEXFILE_LO="", SIMHEXFILE_HI="",
     ENDIAN=0
@@ -19,6 +22,9 @@ module jtframe_dualwr_ram16 #(parameter AW=10,
 );
 
 jtframe_dual_ram16 #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .AW             ( AW            ),
     .SIMFILE        ( SIMFILE       ),
     .SIMHEXFILE_LO  ( SIMHEXFILE_LO ),

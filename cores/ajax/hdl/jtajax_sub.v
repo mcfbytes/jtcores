@@ -82,7 +82,11 @@ always @(posedge clk) begin
     end
 end
 
+`ifdef MISTER_DE25
+jtframe_dual_ram #(.DE25_CLK(2),.AW(13)) u_com(
+`else
 jtframe_dual_ram #(.AW(13)) u_com(
+`endif
     // Sub
     .clk0       ( clk       ),
     .data0      ( cpu_dout  ),

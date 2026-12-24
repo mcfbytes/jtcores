@@ -8,6 +8,9 @@
 // - 1B port,  8-bit read/write
 
 module jtframe_dual_nvram16 #(parameter AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="", ENDIAN=0,
     SIMHEXFILE_LO="", SIMHEXFILE_HI=""
 )(
@@ -38,6 +41,9 @@ assign we1 = {2{we1b}} & { addr1b[0], ~addr1b[0]};
 assign q1b = addr1b[0] ? q1a[15:8] : q1a[7:0];
 
 jtframe_dual_nvram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .SIMFILE_DW( 16            ),
     .SIMFILE_BYTE( LO_BYTE     ),
     .DW        ( 8             ),
@@ -62,6 +68,9 @@ u_lo(
 );
 
 jtframe_dual_nvram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .SIMFILE_DW( 16            ),
     .SIMFILE_BYTE( HI_BYTE     ),
     .DW        ( 8             ),

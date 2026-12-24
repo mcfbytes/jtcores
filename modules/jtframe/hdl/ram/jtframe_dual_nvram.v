@@ -6,6 +6,9 @@
 // the memory dump interface for NVRAM implementations
 
 module jtframe_dual_nvram #(parameter DW=8, AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE_BYTE=0, SIMFILE_DW=8,
     SIMFILE="", SIMHEXFILE="", SYNFILE="", DUMPFILE="dump.hex"
 )(
@@ -32,6 +35,9 @@ assign a_mux = sel_b ? addr1b : addr1a;
 assign w_mux = sel_b & we_b;
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( DW         ),
     .AW        ( AW         ),
     .SIMFILE   ( SIMFILE    ),

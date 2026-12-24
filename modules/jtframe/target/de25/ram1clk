@@ -1,3 +1,0 @@
-# Cores in which both clocks of every jtframe_dual_ram are one net, as ver/top/run.py has shown on the real top.
-# Quartus Prime Pro does not infer a true dual-port RAM on two clocks; other cores fail de25/tools/lint-a5.sh --strict
-gng

@@ -17,6 +17,9 @@
 /* verilator lint_off MULTIDRIVEN */
 
 module jtframe_dual_ram #(parameter DW=8, AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="", SIMHEXFILE="",
     SIMFILE_BYTE=0, SIMFILE_DW=8,
     SYNFILE="",
@@ -45,6 +48,9 @@ module jtframe_dual_ram #(parameter DW=8, AW=10,
 );
 
     jtframe_dual_ram_cen #(
+`ifdef MISTER_DE25
+        .DE25_CLK( DE25_CLK ),
+`endif
         .DW         ( DW        ),
         .AW         ( AW        ),
         .SIMFILE    ( SIMFILE   ),
@@ -82,6 +88,9 @@ endmodule
 
 
 module jtframe_dual_ram_cen #(parameter DW=8, AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="", SIMHEXFILE="",
     SIMFILE_BYTE=0, SIMFILE_DW=8,
     SYNFILE="",
@@ -140,14 +149,20 @@ localparam POCKET=0;
 //                 .q_b      ( q1      )
 //             );
 //         end else begin
+`ifdef MISTER_DE25
+            wire [DW-1:0] qq0, qq1;
+`else
             reg  [DW-1:0] qq0, qq1;
+`endif
             reg  [DW-1:0] data0_l, data1_l;
             reg  [AW-1:0] addr0_l, addr1_l;
             reg           cen0_l, cen1_l, we0_l, we1_l;
             wire [DW-1:0] data0_m, data1_m;
             wire [AW-1:0] addr0_m, addr1_m;
             wire          cen0_m, cen1_m, we0_m, we1_m;
+`ifndef MISTER_DE25
             reg [DW-1:0] mem[0:(2**AW)-1];
+`endif
 
             generate
                 if( LATCH0_IN!=0 ) begin : gen_latch0_input
@@ -200,6 +215,28 @@ localparam POCKET=0;
                 end
             endgenerate
 
+`ifdef MISTER_DE25
+            jtframe_de25_dual_ram #(
+                .DW         ( DW        ),
+                .AW         ( AW        ),
+                .SYNFILE    ( SYNFILE   ),
+                .ASCII_BIN  ( ASCII_BIN ),
+                .CLK        ( DE25_CLK  )
+            ) u_mem(
+                .clk0       ( clk0      ),
+                .cen0       ( cen0_m    ),
+                .data0      ( data0_m   ),
+                .addr0      ( addr0_m   ),
+                .we0        ( we0_m     ),
+                .q0         ( qq0       ),
+                .clk1       ( clk1      ),
+                .cen1       ( cen1_m    ),
+                .data1      ( data1_m   ),
+                .addr1      ( addr1_m   ),
+                .we1        ( we1_m     ),
+                .q1         ( qq1       )
+            );
+`else
             reg  [AW-1:0] ahold0;
             wire [AW-1:0] ard0 = cen0_m ? addr0_m : ahold0;
 
@@ -214,12 +251,7 @@ localparam POCKET=0;
             reg  [AW-1:0] ahold1;
             wire [AW-1:0] ard1 = cen1_m ? addr1_m : ahold1;
 
-`ifdef JTFRAME_DE25_RAM1CLK
-            // DE25-Nano: clk1 is clk0's net in this core. Quartus Prime Pro has no such RAM on two clocks
-            always @(posedge clk0) begin
-`else
             always @(posedge clk1) begin
-`endif
                 if(cen1_m) ahold1 <= addr1_m;
                 if(cen1_m && we1_m) begin
                     mem[ard1] <= data1_m;
@@ -227,11 +259,6 @@ localparam POCKET=0;
                 end else qq1 <= mem[ard1];
             end
 
-`ifdef JTFRAME_DE25_CLKCHECK
-            always @(clk0, clk1) begin
-                #0.01 if( clk0!==clk1 ) begin $display("FAIL: %m has two clocks"); $finish; end
-            end
-`endif
             /* verilator lint_off WIDTH */
             `ifdef SIMULATION
                 // Content dump for simulation debugging
@@ -352,6 +379,7 @@ localparam POCKET=0;
                         $readmemh(SYNFILE,mem);
                 end
             `endif
+`endif
 //         end
 // endgenerate
 

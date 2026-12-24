@@ -338,9 +338,18 @@ always @(posedge clk0) begin
     if(we0) mem[addr0] <= data0;
 end
 
+`ifdef MISTER_DE25
+// Agilex 5 has no RAM with two write ports on two clocks. In every core dump_clk is clk's net
+always @(posedge clk0) begin
+`else
 always @(posedge clk1) begin
+`endif
     q1 <= mem[addr1];
     if(we1) mem[addr1] <= data1;
 end
+
+`ifdef JTFRAME_DE25_CLKCHECK
+always @(clk0, clk1) #0.01 if( clk0!==clk1 ) begin $display("FAIL: %m has two clocks"); $finish; end
+`endif
 
 endmodule

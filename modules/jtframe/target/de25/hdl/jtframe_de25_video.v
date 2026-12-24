@@ -27,7 +27,8 @@
 // 24 : 8R 8G 8B
 
 // arcade_video and screen_rotate of the framework's sys/arcade_video.v with other names: the registers that it
-// declares with a value inside always blocks are module registers here, and JTFRAME_NOHQ2X works
+// declares with a value inside always blocks are module registers here, each net is declared before its use, and
+// JTFRAME_NOHQ2X works. To be dropped when the framework's own file does this (its fixes C7 and C14)
 module jtframe_de25_arcade_video #(parameter WIDTH=320, DW=8, GAMMA=1)
 (
 	input         clk_video,
@@ -214,6 +215,14 @@ module jtframe_de25_rotate
 parameter MEM_BASE    = 7'b0010010; // buffer at 0x24000000, 3x8MB
 
 reg  do_flip;
+reg [1:0] i_fb,o_fb;
+reg  [2:0] fb_en = 0;
+reg [11:0] hsz = 320, vsz = 240;
+reg [11:0] bwidth;
+wire [13:0] stride = {bwidth[11:2], 4'd0};
+reg [22:0] ram_addr, next_addr;
+reg [31:0] ram_data;
+reg        ram_wr;
 
 assign DDRAM_CLK      = CLK_VIDEO;
 assign DDRAM_BURSTCNT = 1;
@@ -250,7 +259,6 @@ always @(posedge CLK_VIDEO) begin
 	end
 end
 
-reg [1:0] i_fb,o_fb;
 always @(posedge CLK_VIDEO) begin
 	reg old_vbl,old_vs,ready;
 	old_vbl <= FB_VBL;
@@ -273,9 +281,6 @@ always @(posedge CLK_VIDEO) begin
 	end
 end
 
-reg  [2:0] fb_en = 0;
-reg [11:0] hsz = 320, vsz = 240;
-reg [11:0] bwidth;
 reg [22:0] bufsize;
 reg [11:0] hcnt = 0, vcnt = 0;
 always @(posedge CLK_VIDEO) begin
@@ -304,11 +309,6 @@ always @(posedge CLK_VIDEO) begin
 	end
 end
 
-wire [13:0] stride = {bwidth[11:2], 4'd0};
-
-reg [22:0] ram_addr, next_addr;
-reg [31:0] ram_data;
-reg        ram_wr;
 reg [13:0] hpos = 0;
 always @(posedge CLK_VIDEO) begin
 	reg old_vs, old_de;

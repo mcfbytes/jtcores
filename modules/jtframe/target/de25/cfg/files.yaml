@@ -3,6 +3,7 @@ jtframe/target/de25:
   - get:
     - jtframe_emu.sv
     - jtframe_de25.sv
+    - jtframe_de25_dual_ram.v
     - jtframe_de25_pace.v
     - jtframe_de25_video.v
     - pll.sv

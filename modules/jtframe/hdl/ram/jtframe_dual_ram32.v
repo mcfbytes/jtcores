@@ -9,6 +9,9 @@
 //      SIMHEXFILE_* => hexadecimal files to load during simulation
 
 module jtframe_dual_ram32 #(parameter AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="",
     SIMHEXFILE_0="",
     SIMHEXFILE_1="",
@@ -70,6 +73,9 @@ endgenerate
 `endif
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW-2          ),
     .SIMFILE   ( SIMFILE       ),
@@ -94,6 +100,9 @@ u_byte0(
 );
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW-2          ),
     .SIMFILE   ( SIMFILE       ),
@@ -118,6 +127,9 @@ u_byte1(
 );
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW-2          ),
     .SIMFILE   ( SIMFILE       ),
@@ -142,6 +154,9 @@ u_byte2(
 );
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW-2          ),
     .SIMFILE   ( SIMFILE       ),

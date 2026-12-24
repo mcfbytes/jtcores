@@ -13,6 +13,9 @@
 //                    clock cycle of latency.
 
 module jtframe_dual_ram16 #(parameter AW=10,
+`ifdef MISTER_DE25
+    DE25_CLK=0,   // how the clocks relate: target/de25/NOTES.md
+`endif
     SIMFILE="",
     SIMHEXFILE_LO="", SIMHEXFILE_HI="",
     SYNFILE_LO="",    SYNFILE_HI="",
@@ -69,6 +72,9 @@ endgenerate
 
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW            ),
     .SIMFILE   ( SIMFILE       ),
@@ -96,6 +102,9 @@ u_lo(
 );
 
 jtframe_dual_ram #(
+`ifdef MISTER_DE25
+    .DE25_CLK( DE25_CLK ),
+`endif
     .DW        ( 8             ),
     .AW        ( AW            ),
     .SIMFILE   ( SIMFILE       ),
