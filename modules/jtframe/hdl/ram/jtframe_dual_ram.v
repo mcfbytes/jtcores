@@ -214,7 +214,12 @@ localparam POCKET=0;
             reg  [AW-1:0] ahold1;
             wire [AW-1:0] ard1 = cen1_m ? addr1_m : ahold1;
 
+`ifdef JTFRAME_DE25_RAM1CLK
+            // DE25-Nano: clk1 is clk0's net in this core. Quartus Prime Pro has no such RAM on two clocks
+            always @(posedge clk0) begin
+`else
             always @(posedge clk1) begin
+`endif
                 if(cen1_m) ahold1 <= addr1_m;
                 if(cen1_m && we1_m) begin
                     mem[ard1] <= data1_m;
@@ -222,6 +227,11 @@ localparam POCKET=0;
                 end else qq1 <= mem[ard1];
             end
 
+`ifdef JTFRAME_DE25_CLKCHECK
+            always @(clk0, clk1) begin
+                #0.01 if( clk0!==clk1 ) begin $display("FAIL: %m has two clocks"); $finish; end
+            end
+`endif
             /* verilator lint_off WIDTH */
             `ifdef SIMULATION
                 // Content dump for simulation debugging

@@ -182,7 +182,13 @@ assign mask_mux = prog_en ? prog_dsn :
 
 `ifndef VERILATOR
 reg  [15:0] dq_pad;
+`ifdef MISTER_DE25
+// Quartus Prime Pro does not take a register that holds Z
+reg         dq_oe=0;
+assign sdram_dq = dq_oe ? dq_pad : 16'hzzzz;
+`else
 assign sdram_dq = dq_pad;
+`endif
 `endif
 
 always @(negedge clk) begin
@@ -217,7 +223,12 @@ always @(posedge clk) begin
     wr_l <= wr_aux & ~ba_rdy;
 
 `ifndef VERILATOR
+`ifdef MISTER_DE25
+    dq_pad <= prog_en ? prog_din : din;
+    dq_oe  <= wr_cycle;
+`else
     dq_pad <= wr_cycle ? (prog_en ? prog_din : din) : 16'hzzzz;
+`endif
 `else
     sdram_din <= prog_en ? prog_din : din;
 `endif

@@ -68,7 +68,13 @@ assign sdram_cke = 1'b1;
 
 `ifndef VERILATOR
 reg [15:0] dq_pad;
+`ifdef MISTER_DE25
+// Quartus Prime Pro does not take a register that holds Z
+reg        dq_oe=0;
+assign sdram_dq = dq_oe ? dq_pad : 16'hzzzz;
+`else
 assign sdram_dq = dq_pad;
+`endif
 `endif
 
 // Stage 1: fabric pipeline registers with DONT_RETIME to prevent
@@ -151,6 +157,9 @@ always @(posedge clk) begin
         dout       <= 16'd0;
 `ifdef VERILATOR
         sdram_din  <= 16'd0;
+`elsif MISTER_DE25
+        dq_pad     <= 16'd0;
+        dq_oe      <= 1'b0;
 `else
         dq_pad     <= 16'hzzzz;
 `endif
@@ -177,6 +186,9 @@ always @(posedge clk) begin
 
 `ifdef VERILATOR
         sdram_din <= next_dq_r;
+`elsif MISTER_DE25
+        dq_pad <= next_dq_r;
+        dq_oe  <= next_dq_oe_r;
 `else
         dq_pad <= next_dq_oe_r ? next_dq_r : 16'hzzzz;
 `endif

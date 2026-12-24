@@ -220,7 +220,11 @@ always @(posedge clk, posedge rst) begin
             if( wr_latch )
                 ioctl_rom <= 0;   // regular download
             else begin
+`ifdef MISTER_DE25
+                ddr_len  <= hps_addr-27'd1; // this hps_io adds one at the end of the download
+`else
                 ddr_len  <= hps_addr; // the ROM length is notified here
+`endif
                 ddr_dwn  <= 1;
             end
         end
