@@ -24,8 +24,16 @@ module jtframe_sdram64_rfsh #(parameter HF=1, RFSHCNT=9, XL=0)
 // HF=0 -> 60MHz  (16.67ns)
 // HF=1 -> 100MHz (10ns)
 
+`ifdef MISTER_DE25
+// This board's chip needs 80 ns after a refresh: STW-1-RFRSH clocks, never fewer than on the other boards
+localparam RFRSH= HF?2:1,
+           TRFC = (`JTFRAME_MCLK/1000*80+999_999)/1_000_000,
+           TMIN = HF==1 ? 7 : 4,
+           STW  = RFRSH+1+(TRFC>TMIN ? TRFC : TMIN);
+`else
 localparam STW  = 3+7-(HF==1? 0 : 4),
            RFRSH= HF?2:1;
+`endif
 
 localparam CW=6;
 localparam [STW-1:0] ONE=1;

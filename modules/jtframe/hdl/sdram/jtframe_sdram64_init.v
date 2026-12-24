@@ -16,7 +16,11 @@ module jtframe_sdram64_init #(parameter
     output   reg [12:0] sdram_a
 );
 
+`ifdef MISTER_DE25
+localparam [13:0] INIT_WAIT = `JTFRAME_MCLK/9600; // the same two counts at 96 and 48 MHz, and 104us at any clock
+`else
 localparam [13:0] INIT_WAIT = HF ? 14'd10_000 : 14'd5_000; // 100us for 96MHz/48MHz
+`endif
 
 //                             /CS /RAS /CAS /WE
 localparam CMD_LOAD_MODE   = 4'b0___0____0____0, // 0
