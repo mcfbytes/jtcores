@@ -23,6 +23,11 @@ wire [ 7:0] tile_bank;
 wire [ 2:0] vdp_prio;
 wire        flip, vdp_en, vid16_en, sound_en, gray_n, vint;
 
+`ifdef MISTER_DE25
+// no driver on the other targets, which read it as 0
+assign dip_flip = 1'b0;
+`endif
+
 // SDRAM interface
 wire        vram_cs, ram_cs;
 
