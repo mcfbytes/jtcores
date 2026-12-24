@@ -67,6 +67,11 @@ def write(path, text):
         fh.write(text)
 
 
+def readb(path):
+    with open(path, 'rb') as fh:
+        return fh.read()
+
+
 def git(*args):
     return subprocess.run(('git', '-C', JTROOT) + args, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
 
@@ -214,6 +219,20 @@ def early(text, macros, include):
     return text, moved
 
 
+def pins(ports):
+    return dict((k, re.sub(r'\s+', '', v)) for k, v in re.findall(r'\.(\w+)\s*\(((?:[^()]|%s)*)\)' % NEST, ports))
+
+
+def only_reads(we):
+    return re.fullmatch(r"(\d+)?('[sS]?[bdhoBDHO]?)?0*", we) is not None
+
+
+def two_writers(text, macros):
+    """the RAMs that both ports write: the first synthesis report must show their read-during-write mode"""
+    return [m.group(4) for m in INSTANCE.finditer(live(text, macros))
+            if m.group(4) != 'if' and not only_reads(pins(m.group(5)).get(DUAL[m.group(1)][2], ''))]
+
+
 def ram_clocks(text, macros):
     """gives each RAM with two clock names the parameter that hdl/jtframe_de25_dual_ram.v needs.
 
@@ -228,11 +247,11 @@ def ram_clocks(text, macros):
         module, params, name, ports = m.group(1), m.group(3), m.group(4), m.group(5)
         if name == 'if' or (params and 'DE25_CLK' in params):
             continue
-        pin = dict((k, re.sub(r'\s+', '', v)) for k, v in re.findall(r'\.(\w+)\s*\(((?:[^()]|%s)*)\)' % NEST, ports))
+        pin = pins(ports)
         c0, c1, we = (pin.get(x, '') for x in DUAL[module])
         if c0 and c0 == c1:
             continue
-        if not re.fullmatch(r"(\d+)?('[sS]?[bdhoBDHO]?)?0*", we) or not c0 or not c1:
+        if not only_reads(we) or not c0 or not c1:
             unknown.append('%s %s (%s, %s)' % (module, name, c0, c1))
         elif params and not re.match(r'\(\s*\.', params):
             unknown.append('%s %s (parameters without names)' % (module, name))
@@ -265,6 +284,30 @@ class Export:
 
     # ---- the generator
 
+    def program(self):
+        """An older jtframe takes de25 for an unknown target: no [mister] section, other clocks, no refusal of betas"""
+        beta = re.search(r'^(\w+)\s*:', read(os.path.join(JTROOT, '.beta.yaml')), re.M)
+        if not beta:
+            die('.beta.yaml lists no core')
+        r = subprocess.run((GO, 'cfgstr', beta.group(1), '--target=de25', '--output=quartus'), cwd=self.tmp, env=self.env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if 'target de25 refuses' not in r.stdout:
+            die('%s does not refuse the beta core %s: it does not know the target de25. Build it from this branch, in '
+                'modules/jtframe/src/jtframe' % (GO, beta.group(1)))
+        path = shutil.which(GO)
+        if readb(path)[:2] == b'#!':        # bin/jtframe, which builds the program when it must
+            path = os.path.join(JTFRAME, 'src', 'jtframe', 'jtframe')
+        data = readb(path)
+        rev = re.search(rb'vcs\.revision=([0-9a-f]{40})', data)
+        rev = rev.group(1).decode() if rev else ''
+        if rev:
+            src = 'modules/jtframe/src/jtframe'
+            same = subprocess.run(['git', '-C', JTROOT, 'diff', '--quiet', rev, 'HEAD', '--', src], stderr=subprocess.DEVNULL).returncode
+            if same:
+                die('%s was built from %s, whose %s is not that of HEAD. Build it again' % (path, rev[:9], src))
+        return 'sha256 %s, built from %s%s' % (hashlib.sha256(data).hexdigest(), rev or 'an unknown commit',
+                                              ' with local changes' if b'vcs.modified=true' in data else '')
+
     def macros(self):
         cmd = ['cfgstr', self.core, '--target=de25', '--output=quartus'] + self.defs()
         if not self.args.debug:
@@ -288,6 +331,7 @@ class Export:
     def generate(self):
         core = self.core
         cfg = os.path.join(CORES, core, 'cfg')
+        self.go = self.program()
         if not os.path.exists(os.path.join(cfg, 'macros.def')):
             die('no core named ' + core)
         if os.path.exists(os.path.join(cfg, 'skip')):
@@ -391,6 +435,44 @@ class Export:
         self.data(data, core_hdl)
         self.rams()
         self.declarations()
+        self.licences()
+
+    def licences(self):
+        """each file's licence is the nearest one above it. Some modules are under MIT or BSD, whose notice must stay"""
+        out, rows = os.path.join(self.out, 'licences'), []
+        os.mkdir(out)
+        for folder, files in sorted(self.placed.items()):
+            for name, src in sorted(files.items()):
+                d = os.path.dirname(os.path.realpath(src))
+                found = []
+                if not (d + '/').startswith(os.path.realpath(JTROOT) + '/'):
+                    d = os.path.realpath(JTROOT)        # written by jtframe
+                while not found:
+                    found = sorted(f for f in os.listdir(d) if re.match(r'(LICEN[SC]E|COPYING)', f, re.I))
+                    at, d = d, os.path.dirname(d)
+                    if at == os.path.realpath(JTROOT) and not found:
+                        die('no licence file for ' + src)
+                rel = os.path.relpath(at, os.path.realpath(JTROOT))
+                for f in found:
+                    to = ('jtcores' if rel == '.' else re.sub(r'^modules/', '', rel).replace('/', '_')) + '_' + f
+                    shutil.copyfile(os.path.join(at, f), os.path.join(out, to))
+                    rows.append('%s\t%s' % (os.path.normpath(os.path.join(folder, name)), to))
+        write(os.path.join(out, 'FILES'), 'The core and JTFRAME are under the GNU GPL, version 3 or later (jtcores_LICENSE). '
+              'Parts by others keep their own\nlicence. sys/, de25/, tb/ and docs/ are the framework\'s: see ../LICENSE, '
+              '../COPYING.GPL3 and each file\'s first lines.\n\n' + '\n'.join(rows) + '\n')
+        self.lic = sorted(f for f in os.listdir(out) if f != 'FILES')
+
+    def twice(self):
+        """a module with two definitions: this happens when the framework gets a module that this target has its own copy of"""
+        seen, qip = {}, os.path.join(self.out, 'de25')
+        for q in ('de25.qip', 'files_de25.qip'):
+            for e in qfiles.parse(os.path.join(qip, q), self.out):
+                f = os.path.normpath(os.path.join(self.out, e.value))
+                if not re.search(r'\.s?v$', f):
+                    continue
+                for name in re.findall(r'^\s*module\s+(\w+)', live(read(f), set(self.m) | BOARD), re.M):
+                    if seen.setdefault(name, f) != f:
+                        die('module %s is defined in %s and in %s' % (name, *(os.path.relpath(x, self.out) for x in (seen[name], f))))
 
     def declarations(self):
         """a net used before its declaration can become a 1-bit wire, see early()"""
@@ -410,7 +492,7 @@ class Export:
 
     def rams(self):
         """Agilex 5 has no RAM with two write ports on two clocks, so each instance must say how its clocks relate"""
-        self.ram_edits, unknown = [], []
+        self.ram_edits, self.writers, unknown = [], [], []
         folder = os.path.join(self.out, 'rtl')
         for name in sorted(os.listdir(folder)):
             if name.endswith('.vhd'):
@@ -421,6 +503,8 @@ class Export:
                 write(os.path.join(folder, name), new)
             self.ram_edits += ['%s:%s' % (name, x) for x in done]
             unknown += ['%s: %s' % (name, x) for x in bad]
+            if not name.startswith('jtframe_dual'):     # their own parts
+                self.writers += ['%s:%s' % (name, x) for x in two_writers(new, set(self.m) | BOARD)]
         if unknown:
             die('RAMs that both ports write, on clocks with two names. Each needs a DE25_CLK in the source, '
                 'see "RAMs with two clocks" in NOTES.md:\n  ' + '\n  '.join(unknown))
@@ -532,6 +616,7 @@ class Export:
         for f in sdcs:
             q.append('set_global_assignment -name SDC_FILE [file join $::quartus(qip_path) %s ]' % f[5:])
         write(os.path.join(self.out, 'de25', 'files_de25.qip'), '\n'.join(q) + '\n')
+        self.twice()
 
     def framework(self):
         for d in ('sys', 'de25', 'tb', 'docs'):
@@ -562,11 +647,14 @@ class Export:
                 mods.append('  modules/%s %s' % (s, r[2]))
         write(os.path.join(self.out, 'EXPORT'), '\n'.join([
             'core       ' + self.core, 'jtcores    ' + git('rev-parse', 'HEAD') + (' with local changes' if changed else ''),
+            'jtframe    ' + self.go,
             'framework  ' + read(os.path.join(FW, 'COMMIT')).strip(), 'mode       ' +
             ('debug' if self.args.debug else 'release'), 'def        ' + (self.args.define or '-'),
             'undef      ' + (self.args.undef or '-'), 'clocks     ' + clocks, 'read-only  ' +
             (' '.join(self.ram_edits) or '-') + ' (second ports of RAMs, marked DE25_CLK(1))', 'moved      ' +
-            (' '.join(self.moved) or '-') + ' (declarations, to before the first use)', 'submodules'] + mods +
+            (' '.join(self.moved) or '-') + ' (declarations, to before the first use)',
+            'two-write  ' + (' '.join(self.writers) or '-') + ' (RAMs that both ports write: see "Risks" in NOTES.md)',
+            'licences   ' + ' '.join(self.lic), 'submodules'] + mods +
             ['content    sha256 ' + tree.hexdigest()]) + '\n')
 
     def finish(self, out):

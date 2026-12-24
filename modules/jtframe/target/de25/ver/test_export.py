@@ -59,6 +59,13 @@ class Ram(unittest.TestCase):
         self.check('jtframe_sys6809_dma #(.RAM_AW(9)) u_c(.clk(a),.dma_clk(b),.dma_we(w));', [], 1)
 
 
+class Writers(unittest.TestCase):
+    def test_list(self):
+        t = ram('', 'clk', 'clk', 'we', name='u_a') + ram('', 'clk', 'clk', "1'b0", name='u_b') + ram(
+            '#(.DE25_CLK(2))', 'a', 'b', 'we', name='u_c') + '// ' + ram('', 'c', 'c', 'we', name='u_d').replace('\n', ' ')
+        self.assertEqual(export.two_writers(t, DE25), ['u_a', 'u_c'])
+
+
 class Early(unittest.TestCase):
     def check(self, text, want, moved, files=()):
         new, m = export.early(text, DE25, dict(files).get)

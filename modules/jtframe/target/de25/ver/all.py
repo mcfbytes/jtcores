@@ -43,7 +43,7 @@ def check(core, a):
     with open(os.path.join(prj, qsf)) as fh:
         out['macros'] = dict(re.findall(r'^set_global_assignment -name VERILOG_MACRO "(\w+)=?(.*)"', fh.read(), re.M))
     with open(os.path.join(prj, 'de25', 'sdc_disposition')) as fh:
-        out['sdc'] = [x.split('|')[0] for x in fh if '|dropped' in x]
+        out['sdc'] = [x.split('|')[0] for x in fh if '|dropped|' in x and x[0] != '#']
     code, log = run([py, '-I', 'de25/tools/port-check.py', '--pre', qsf[:-4]], prj)
     out['port-check'] = 'ok' if not code else '; '.join(x for x in log.splitlines() if ': info' not in x)[:600]
     if a.baseline:
