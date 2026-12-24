@@ -1,7 +1,8 @@
 # The DE25-Nano target: decisions, numbers and open points
 
-Status: gng is ported and passes every check that needs no Quartus (table at the end). **Not built, not run on a
-board.** Every size below is an estimate and every timing margin comes from data sheets and simulation.
+Status: 83 cores export and pass the static checks, and six of them were simulated (tables at the end). **None has been
+built or has run on a board.** Every size below is an estimate and every timing margin comes from data sheets and
+simulation.
 
 ## Decisions
 
@@ -17,33 +18,40 @@ board.** Every size below is an estimate and every timing margin comes from data
   only. `JTFRAME_PLL_TUNE`, which changes the core's clock at run time, is refused; no core sets it.
 - **SDRAM pins.** The controller's registers no longer hold Z: a data register and an output-enable register do the
   same, one for one, since Quartus Prime Pro accepts no other form (`jtframe_sdram64.v`, `jtframe_burst_io.v`).
-- **Two-clock RAM.** Agilex 5 has no RAM with two write ports on two clocks. `jtframe_dual_ram` takes both from `clk0`
-  when the core is in `ram1clk`, and only then. A core enters that list after `ver/top/run.py` has shown on the real top
-  that both clocks of every instance are one net. Other cores keep the text of all other targets and fail the lint.
+- **Two-clock RAM.** Agilex 5 has no RAM with two write ports on two clocks. Every RAM with two ports
+  (`jtframe_dual_ram` and the modules built on it) has a parameter `DE25_CLK` on this board alone, which tells how its
+  clocks relate. `hdl/jtframe_de25_dual_ram.v` holds one form for each value; see "RAMs with two clocks" below.
 - **ROM load.** The framework can deliver a byte every 7 clocks, faster than the SDRAM controller takes one.
   `jtframe_de25_pace.v` holds the host until each ROM byte is written.
-- **ROM load through DDR.** This framework's `hps_io` adds one to the address at the end of a download with no data
-  and JTFRAME's own does not, so `jtframe_mister_dwnld.v` takes one off. Not simulated: gng does not use it.
+- **ROM load through DDR.** The host leaves the ROM at 0x3000_0000 of the core's DDR, gives its size at the start, and
+  then JTFRAME copies it to the SDRAM, as on MiSTer. This framework's `hps_io` adds one to the address at the end of a
+  download with no data and JTFRAME's own does not, so `jtframe_mister_dwnld.v` takes one off. The host's last word
+  waits until the copy is done.
 - **Constraints of a core or module** (`syn/timing.sdc`) name `module:instance`, and Quartus Prime Pro has the instance
   name alone, so a rule could reach other registers. They are left out and `de25/sdc_disposition` says so. Those rules
   only relax paths: without them a build is harder to close, not wrong. gng has none.
 - **Left out, as the board has no such connector:** user port and DB15 joysticks, UART, analog video, CRT offset,
   scale and 480i, and their menu entries. The Sinden border is missing too (see "Framework requests").
-- jt12's `op_result_hd` is used before its declaration, which makes a 1-bit net. `export.py` moves the line up in the
-  exported copy (`FIXES`), since jt12 is a submodule.
+- **Nets used before their declaration.** Quartus Prime Pro can make a 1-bit net at the first use and drop what the
+  declaration says. 18 files of JTFRAME, its modules and the cores do this, among them the 6801 core, whose 5-bit
+  `jsr_sel` picks the microcode's subroutine. `export.py` moves each such declaration up, in the exported copy alone, and
+  lists them in `EXPORT`. The order of declarations has no other meaning in Verilog.
+- **Generated files.** Microcode (`*.vh`, `*.uc`) and `jt<core>_header.v` go into the project. An include file that is
+  nowhere stops the export.
 
 ## Macros of the project
 
 | macro | why |
 |---|---|
 | `MISTER_DE25`, `MISTER_DE25_VIDEO`, `MISTER_DE25_SI5332` | the board; HDMI through the framework; pixel clock trimmed to the core |
-| `MISTER_LW`, `MISTER_LW_PAD`, `MISTER_LW_EVT` | the framework's link with controllers and status, as in its template |
+| `MISTER_LW`, `MISTER_LW_PAD` | the framework's link with controllers. `MISTER_LW_EVT` stays out: no host uses it |
 | `MISTER_OCRAM`, `MISTER_OCRAM_OSD`, `MISTER_OCRAM_FIO` | mailbox: OSD and file load |
 | `MISTER_OCRAM_FIO_GAP=7` | the slowest pace on offer; the SDRAM needs more, see "ROM load" |
 | `MISTER`, `JTFRAME_...` | from `jtframe cfgstr --target=de25`, the values of the MiSTer target |
-| `JTFRAME_DE25_RAM1CLK` | see "Two-clock RAM" |
+| `MISTER_FB` | vertical cores, for the turned picture; from `jtframe`, as on MiSTer |
 
-`MISTER_FB` is set by no gng build. Vertical cores and cores with a line frame buffer need it, and are not checked yet.
+The DE10-Nano project of a core is JTFRAME's own (`target/mister/mister.qsf`). Its two other macros, `ARCADE_SYS` and
+`USE_SDRAM`, are read by no file of the core or of JTFRAME.
 
 ## Clocks
 
@@ -68,6 +76,32 @@ pll6000: 48, 24, 96 and the SDRAM's 48 MHz at 5555 ps. The clock enables come fr
 
 The phases are the DE10-Nano's, where they fit a 3.3 V module. On this board they are only a starting point.
 
+## RAMs with two clocks
+
+| `DE25_CLK` | the clocks | the form |
+|---|---|---|
+| 0 | port 1's clock is port 0's | one array on that clock |
+| 1 | any two; port 1 only reads | one copy for each reader, each with one write and one read port |
+| 2 or 3 | one is twice the other and all edges of the slow one are shared; both ports write | one array on the fast clock. The slow port acts on the shared edges alone, and its output holds between them |
+
+- `export.py` reads every instance in the project. One clock name on both ports is 0. A second port whose write enable is
+  the constant 0 becomes 1 in the exported copy (listed in `EXPORT`). Anything else needs a `DE25_CLK` in the source,
+  under `MISTER_DE25`, and the export stops without one. So no list of cores is kept.
+- Both ports write on two clocks in four cores: ajax (`jtajax_sub`, 24 and 48 MHz), cop (`jtcop_prot`, 48 and 24 MHz),
+  roadf and track (`jtframe_sys6809_dma`, 24.6 and 49.1 MHz). They have 2, 3, 2 and 2. In cps2, gng and the line frame
+  buffer the two names are one net, so they have 0.
+- The behaviour is the same to the clock edge. `ver/ram/run.sh` runs each form beside the text of the other targets, with
+  random traffic, and compares both outputs all the time. Seven planted faults or wrong values are seen.
+- `ver/top/run.py` checks on the real top of each core that the clocks are what `DE25_CLK` says.
+- The other port of these cores (github.com/asturur/test_b_2, GPL-3.0) clocks the RAM on the fast clock too, with a
+  parameter `CLK0_HALF_RATE`. That is where the idea was seen; no text of it is used.
+- An enable at the array's output would keep Quartus Prime Pro from inferring a block RAM (Info 276007), so the slow
+  port reads on each fast edge and a register holds its data.
+- Paths from the slow clock into these RAMs now have one fast clock, 20.8 ns, where the DE10 gave them two. They may get a
+  multicycle constraint if a fit needs it.
+- `jt9346` (EEPROM; cps1, cps15, cps2, pang) has its own RAM, whose two clocks are one net in every core. It takes both
+  ports from that net.
+
 ## Memory
 
 gng keeps its ROMs in the SDRAM (the first 64 MB chip) and everything else in block RAM. It uses no DDR.
@@ -86,8 +120,8 @@ Two waits were too short for this chip and now follow the clock (`jtframe_sdram6
 | run | result |
 |---|---|
 | 48 MHz, three set-ups (32-bit reads; 16, 32 and 64-bit reads; auto-precharge), 1 ms each | no error, all data right |
-| 96 MHz at 180 degrees, the same three | no error, all data right |
-| 50.35 and 53.37 MHz, 32-bit reads | no error, all data right |
+| 96 MHz at 180 degrees, the same three and cps1's | no error, all data right |
+| 49.15, 50.35 and 53.37 MHz, 32-bit reads | no error, all data right |
 | pads: SDRAM clock out plus data in | 48 MHz: clean from 0.2 to 11 ns; 96 MHz: clean at 4, 5, 6 and 7 ns, not at 3 or 8 |
 | 56 MHz | refused: tRCD and tRP |
 | seven planted faults, among them the other boards' refresh time at 96 MHz | all seen |
@@ -117,9 +151,16 @@ These need a decision before they are built. A second wait state would change th
 
 The shell's figures are taken from the SNES port. Nothing of this has been measured for a JTFRAME core.
 
+The shell has since been measured at 11,700 to 13,200 ALMs, and 14,500 with the second DDR port, on other cores. So gng is
+nearer to 28,000 ALMs than to 25,000.
+
+`ver/top/run.py --elab` counts the M20K blocks that a core's arrays need at most, without the shell's 61. The largest are
+in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 takes a second copy when both ports are read.
+
 ## Risks
 
 - The SDRAM clock phase and the pad delays, until a memory test has run on the board.
+- The SDRAM's pins must sit in I/O-cell registers, as the phases assume. Check the fit report of the first build.
 - `syn/jtframe_de25.sdc` has never been read by Quartus. It reports a critical warning if its clock is missing.
 - RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. Quartus Prime Pro may
   add logic for that or refuse; look at the RAM report of the first build.
@@ -134,26 +175,44 @@ The shell's figures are taken from the SNES port. Nothing of this has been measu
    refuses, `sl` is used before its declaration, and `video_mixer`'s input `HDMI_FREEZE` is left open. This target has
    a copy with other names (`hdl/jtframe_de25_video.v`).
 2. `sync_fix`, which `arcade_video` needs, is only in `sys/sys_top.v`, which a DE25 project does not contain.
+   When 1 and 2 are done in the framework (its C7), this target's copies must go, or `sync_fix` is defined twice.
 3. `de25/tools/qfiles.py`: `preprocess` misses `` `ifdef `` and `` `endif `` that do not start a line.
 4. A white border for light guns (Sinden), as on MiSTer. It affects flstory, rastan and s18, and the beta sys1.
+5. `screen_rotate` writes to DDR without looking at BUSY (the framework's C14). Vertical cores use the same text, as
+   `jtframe_de25_rotate`. At the game's own resolution the writes fit, 13.8 million a second. With HQ2x at 6 MHz or
+   more, pixels of the turned picture can be lost when DDR is busy. When C14 is done, take the framework's module.
 
 ## Upstream bugs found
 
-- jt12, `hdl/jt12_top.v`: `op_result_hd` is connected at line 258 and declared at line 512. In the YM2610 part the port
-  gets a 1-bit net. That part is not built for the chips gng uses.
+- jt12, `hdl/jt12_top.v`: `op_result_hd` is connected at line 258 and declared at line 512. The 17 other files with
+  such uses are in the `moved` line of each `EXPORT`.
+- ktiger, `cfg/files.yaml`: `jtktiger_header.v` is not listed. `export.py` adds it.
+- vigil, `jtvigil_game.v` drives `ioctl_din`, which is no port in a release build. It has no effect.
+- `jtframe_mister.sv` gives the board module the host's write strobe, which stays low in a DDR load. So only the first
+  load after configuration holds the game in reset. This target does the same. The host loads a core again for each game.
+- jt9346: its RAM names two clocks that are one net in every core.
 
 ## Other cores
 
-98 cores have a MiSTer configuration. 83 of them export, and each of those projects passes `port-check.py --pre`. That
-says nothing about whether they build or work. The other 15 are refused: the eight betas (bombjack, cps3,
-harier, meikyu, nemsis, pole, sys1, taitox), xmen, prmr and rungun (private repository), and moo, ngp, ngpc and slap
-(`JTFRAME_SKIP`). Of the 83, only gng passes the strict lint: the others are not in `ram1clk` yet.
+98 cores have a MiSTer configuration. 83 of them export. Each of those projects passes `port-check.py --pre` and the
+strict lint, and elaborates with no net used before its declaration (`ver/all.py`). That says nothing about whether they
+fit, meet timing or work. The other 15 are refused: the eight betas (bombjack, cps3, harier, meikyu, nemsis, pole, sys1,
+taitox), xmen, prmr and rungun (private repository), and moo, ngp, ngpc and slap (`JTFRAME_SKIP`).
+
+One core of each harder group was simulated as the real top, with the menu text, a ROM load, some lines of the picture
+at the end of a frame and the strict SDRAM chip. roadf passes too, with the same kind of RAM as ajax:
+
+| core | group |
+|---|---|
+| mikie | 49.1 MHz, turned picture |
+| simson | ROM load through DDR |
+| ajax | ROM load through DDR, a RAM that both clocks write, turned picture |
+| cps1 | 96 MHz SDRAM, a RAM in the SDRAM that is cleared after reset, a ROM header with the regions' places, ROM load through DDR, 68000 |
 
 Work that is known for them:
 
-- ajax, cop, roadf and track write one RAM from two clocks and need a change of their HDL. The port by
-  asturur (github.com/asturur/test_b_2, GPL-3.0) solves this by sampling one clock's side on the other. Nothing of that
-  repository is used so far.
+- gals keeps its frame buffer in block RAM. Its arrays need up to 298 M20K, and with the shell's 61 that is one more than
+  the chip has. It probably needs the frame buffer in DDR, or RAMs without unused bits, before it fits.
 - Vertical cores, cores with a frame buffer and narc use DDR, whose random reads are slower on this board (about 457 ns
   against 172 ns). They must be simulated with that latency first.
 - 18 cores lose constraints of a module or of their own (see "Constraints" above): 1943, biocom, btiger, karnov, ktiger,
@@ -170,6 +229,10 @@ Work that is known for them:
 5. Menu options: aspect ratio, scaling, scan lines, HQ2x, vertical crop. Two hours of play without a glitch.
 6. Load another core and come back; load gng twice in a row; reset from the menu.
 
+For the other cores, add: every ROM set of a DDR-load core twice in a row (a wrong size at the start shows as a missing
+last bank), the turned picture with HQ2x off and on, and for ajax, cop, roadf and track the parts of the game that the
+second CPU runs, for some hours.
+
 ## Checks
 
 For gng, with Icarus 14 and GHDL 7 (development versions) and Go 1.27.
@@ -180,18 +243,25 @@ For gng, with Icarus 14 and GHDL 7 (development versions) and Go 1.27.
 | files, include files, memory files | all in the exported folder; the simulation opens no missing one |
 | `port-check.py --pre` | 0 findings |
 | `ver/lint.py` (`lint-a5.sh --strict`, twice) | pass, pass |
-| `tb/de25/static.sh` | 12,632 checks, 0 failures |
+| `tb/de25/static.sh` (gng and cps1) | 12,632 checks, 0 failures |
 | elaboration of `de25_top` with `emu` and `hps_io` | pass; no implicit net, no name of the core used before its declaration |
 | simulation of that top | pass: menu text (399 bytes), a ROM load of 1,200 bytes at the fastest pace, one frame end, SDRAM reads for the CPU, characters and scroll, no refused SDRAM command |
 | `ver/sdram/run.sh` | pass, see "Memory" |
-| other targets, generators | 22,407 output files of 98 cores and 6 targets, before and after: no difference (time stamps in logs aside) |
-| other targets, HDL | the 6 changed shared files preprocess to the same text without `MISTER_DE25`, for 4 sets of macros |
+| `ver/ram/run.sh` | pass, see "RAMs with two clocks" |
+| other targets, generators | 12,294 output files of 98 cores and 6 targets, before and after: no difference (time stamps and the betas' random dummy key aside) |
+| other targets, HDL | the 22 changed files of JTFRAME, the modules and the cores preprocess to the same text without `MISTER_DE25`, for 4 sets of macros |
 | `go test ./...` | pass |
 | Quartus: synthesis, fit, timing, block RAM and DSP reports | **not run** |
 | on the board | **not run** |
 
-The top passed with the framework's scaler and clock rates, and with `--no-scaler`. The bench host sets no video mode,
+gng's top passed with the framework's scaler and clock rates, and with `--no-scaler`. The bench host sets no video mode,
 so no HDMI frame was made. The framework's own `tb/static.sh` checks the DE10-Nano shell and was not run here.
+
+The bench host sets `DDR_CTRL.RUN` as a real one must: without it the framework answers every DDR read with zeros, and a
+DDR load fills the SDRAM with zeros without any error. The bench compares each byte with the host's.
+
+What Icarus cannot read is simulated as a netlist: the VHDL through GHDL, and fx68k, narc's GSP and Namco's CUS30 through
+Yosys. t8243 (s16, s16b) gets a rising-edge test in the copy for GHDL. None of this touches the exported project.
 
 The simulated top uses models for Altera's IP, GHDL netlists for the VHDL processors, and registers that start at 0 as in
 the FPGA. The ROM in it is random data, so it shows that the parts work together and not that the game plays.
