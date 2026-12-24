@@ -1,0 +1,6 @@
+# Terasic DE25-Nano (Agilex 5). This target also reads the [mister] sections, see src/jtframe/macros/de25.go
+MISTER
+MISTER_DE25
+FAMILY_AGILEX5=1
+JTFRAME_SHIFT
+release JTFRAME_CREDITS

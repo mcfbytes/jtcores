@@ -58,6 +58,7 @@ build_id.v
 core.def
 core.mod
 cores/*/mc2/*
+cores/*/de25/*
 cores/*/mcp/*
 cores/*/mist/*
 cores/*/mister/*

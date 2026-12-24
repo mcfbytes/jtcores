@@ -1,0 +1,12 @@
+# The core clocks of each JTFRAME PLL: base = 50 MHz * M / N / C, from CLK_50M. The PLL also makes base/2 and base*2.
+# The phases are those of the DE10-Nano's SDRAM clock, for a controller on the base clock and on the double one
+# name    M  N  C  base_ps double_ps
+pll5000  64  1 80  6250    6250
+pll6000  48  1 50  5555    5383
+pll6048 209  4 54  5598    5276
+pll6144 173  4 44  5549    5202
+pll6293 145  3 48  4965    4863
+pll6443 167  3 54  2425    4850
+pll6671 111  2 52  5495    4415
+pll7000  56  1 50  2232    4464
+pll7159 252  5 44  1984    4960

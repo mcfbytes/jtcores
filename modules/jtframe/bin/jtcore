@@ -121,6 +121,12 @@ if [ -e $CORES/$PRJ/cfg/skip ]; then
     exit 0
 fi
 
+# The DE25-Nano target writes a project for Quartus Prime Pro. That project has its own build script
+if [ "$TARGET" = de25 ]; then
+    exec python3 "$JTFRAME/target/de25/export.py" "$PRJ" ${OUTPUT_FOLDER:+--output "$OUTPUT_FOLDER"} \
+        `macros2def` `umacros2undef`
+fi
+
 # Use the local release folder unless the command line overrides it
 if [ -z "$OUTPUT_FOLDER" ]; then
     export JTBIN=$JTROOT/release

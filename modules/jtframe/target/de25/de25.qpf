@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# {{ .Macros.CORENAME }} on the DE25-Nano (Agilex 5), written by JTFRAME's de25 target
+QUARTUS_VERSION = "26.3"
+PROJECT_REVISION = "{{ .Macros.CORENAME | lower }}_DE25"

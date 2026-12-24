@@ -1,0 +1,48 @@
+# The MiSTer target's files, on the DE25-Nano framework (fw/) instead of target/mister/hdl/sys
+jtframe/target/de25:
+  - get:
+    - jtframe_emu.sv
+    - jtframe_de25.sv
+    - jtframe_de25_pace.v
+    - jtframe_de25_video.v
+    - pll.sv
+jtframe/target/mister:
+  - get:
+    - jtframe_mister_dwnld.v
+    - jtframe_mister_status.v
+    - jtframe_target_info.sv
+    - jtframe_mr_ddrmux.v
+    - sync_fix.sv
+  - when: [ JTFRAME_SAVEGAME ]
+    get:
+      - jtframe_mister_cartsave.v
+jtframe:
+  - from: keyboard
+    get:
+    - jtframe_cab_stream.v
+  - from: sdram
+    get:
+    - jtframe_shadow.v
+  - from: video
+    get:
+    - jtframe_hretime.v
+    - jtframe_lfbuf_ddr.v
+    - jtframe_lfbuf_ddr_ctrl.v
+    - jtframe_lfbuf_line.v
+    - jtframe_logo.v
+    - jtframe_linebuf.v
+  - from: video
+    when: [ JTFRAME_MR_LF_BRAM ]
+    get:
+    - jtframe_lfbuf_bram.v
+    - jtframe_lfbuf_bram_ctrl.v
+  - from: video/tilemap
+    get:
+    - jtframe_tilemap.v
+  - from: clocking
+    get:
+    - jtframe_rst_sync.v
+    - jtframe_sync.v
+  - from: ram
+    get:
+      - jtframe_prom.v
