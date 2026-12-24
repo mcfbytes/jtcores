@@ -30,6 +30,14 @@ Master branch health:
 [![Verilator linter](https://github.com/jotego/jtcores/actions/workflows/linter.yaml/badge.svg)](https://github.com/jotego/jtcores/actions/workflows/linter.yaml)
 [![Unit tests](https://github.com/jotego/jtcores/actions/workflows/simunit.yaml/badge.svg)](https://github.com/jotego/jtcores/actions/workflows/simunit.yaml)
 
+# DE25-Nano
+
+Branch `de25` adds a JTFRAME target for the DE25-Nano (Intel Agilex 5). `jtcore gng -t de25` writes a complete project
+for Quartus Prime Pro on the MiSTer framework of that board.
+
+Status: Ghosts'n Goblins is ported, not built, not run on a board. No other core has been checked beyond the export.
+See the [target's page](modules/jtframe/target/de25/README.md) and its [notes](modules/jtframe/target/de25/NOTES.md).
+
 # Schematics
 
 Some core have KiCAD schematics for the arcade PCB. This is part of the core research effort and it is important on its own. The schematics folders are called *sch* and can be found in some core folders.
