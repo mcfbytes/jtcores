@@ -133,7 +133,11 @@ end
 initial force `FRAME.u_hps_io.EXT_BUS[32] = 1'b0;
 
 integer vs_n=0, hs_n=0, tx_vs_n=0, de_n=0, snd_n=0, waits=0, maxwait=0, w_now=0;
-always @(posedge `EMU.VGA_VS) vs_n = vs_n+1;
+integer bk[0:3], bi, lvbl_n=0;
+always @(posedge `EMU.vs)     vs_n = vs_n+1;    // the game's: JTFRAME's copy starts after two whole frames
+always @(posedge `EMU.LVBL)   lvbl_n = lvbl_n+1;
+always @(posedge `FRAME.clk_rom) for( bi=0; bi<4; bi=bi+1 )
+    if( `FRAME.ba_ack[bi] && `FRAME.ba_rd[bi] ) bk[bi] = bk[bi]+1;
 always @(posedge `EMU.VGA_HS) hs_n = hs_n+1;
 always @(posedge `EMU.VGA_DE) de_n = de_n+1;
 always @(posedge tx_vs)       tx_vs_n = tx_vs_n+1;
@@ -220,13 +224,17 @@ initial begin
 `ifdef TB_PRESET
     `EMU.`TB_PRESET;    // the core's line counter near the end of a frame, to see one end soon
 `endif
-    vs_n=0; hs_n=0; de_n=0; tx_vs_n=0; t0=reads;
+    for( k=0; k<4; k=k+1 ) bk[k] = 0;
+    lvbl_n=0; vs_n=0; hs_n=0; de_n=0; tx_vs_n=0; t0=reads;
     #(`TB_MS*1000000.0);
+    $display("  reads of each bank: %0d %0d %0d %0d; outputs DE %b HS %b VS %b RGB %h", bk[0], bk[1], bk[2], bk[3],
+        `EMU.VGA_DE, `EMU.VGA_HS, `EMU.VGA_VS, {`EMU.VGA_R, `EMU.VGA_G, `EMU.VGA_B});
     $display("  %0d ms of play: %0d VS, %0d HS, %0d DE lines, %0d HDMI frames, %0d SDRAM reads, %0d refreshes",
         `TB_MS, vs_n, hs_n, de_n, tx_vs_n, reads-t0, refreshes);
     check("the game left its reset", `EMU.game_rst===1'b0);
-    check("the game draws frames", vs_n>=1 && hs_n>`TB_MS*13 && de_n>10 && de_n<hs_n-10);
-    check("the game reads the SDRAM", reads-t0>`TB_MS*100);
+    check("the game draws frames", vs_n==1 && lvbl_n==1 && hs_n>`TB_MS*13 && de_n>10 && de_n<hs_n/2);
+    check("the picture's signals are known", ^{`EMU.VGA_DE, `EMU.VGA_HS, `EMU.VGA_VS, `EMU.VGA_R, `EMU.VGA_G, `EMU.VGA_B}!==1'bx);
+    check("the game reads the SDRAM", bk[0]>0 && bk[1]>0 && bk[2]>0 );
     $display("  SDRAM: %0d errors, %0d reads, %0d writes", errors, reads, writes);
     check("the SDRAM chip refuses nothing", errors==0);
     if( fails==0 ) $display("PASS top_core_tb"); else $display("FAIL top_core_tb: %0d", fails);

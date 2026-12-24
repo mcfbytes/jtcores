@@ -43,6 +43,8 @@ def main():
     p.add_argument('--ms', type=int, default=5, help='time to play after the ROM load')
     p.add_argument('--bytes', type=int, default=1200)
     a = p.parse_args()
+    if a.bytes < 1024:
+        sys.exit('run.py: --bytes is at least 1024, for the part that goes over the link')
     prj = os.path.abspath(a.project)
     out = os.path.abspath(a.out or os.path.join(prj, 'output_files', 'sim'))
     os.makedirs(out, exist_ok=True)

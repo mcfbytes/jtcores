@@ -131,6 +131,8 @@ video_mixer #(.LINE_LENGTH(WIDTH+4), .HALF_DEPTH(DW!=24), .GAMMA(GAMMA)) video_m
 
 	.scandoubler(scandoubler),
 	.hq2x(hq2x_en),
+	.HDMI_FREEZE(1'b0),
+	.freeze_sync(),
 	.gamma_bus(gamma_bus),
 
 	.R((DW!=24) ? R[7:4] : R),
