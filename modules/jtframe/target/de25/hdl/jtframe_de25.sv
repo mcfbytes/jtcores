@@ -595,8 +595,17 @@ generate
     end
 endgenerate
 
+`ifdef JTFRAME_NOHQ2X
+// 1 is HQ2x: the doubled picture without the filter instead
+wire       hq2x_no  = status[5:3]==3'd1;
+wire [2:0] video_fx = hq2x_no ? 3'd0 : status[5:3];
+`else
+wire       hq2x_no  = 1'b0;
+wire [2:0] video_fx = status[5:3];
+`endif
+
 // VIDEO_WIDTH does not include blanking:
-jtframe_de25_arcade_video #(.WIDTH(VIDEO_WIDTH),.DW(VIDEO_DW))
+arcade_video #(.WIDTH(VIDEO_WIDTH),.DW(VIDEO_DW))
 u_arcade_video(
     .clk_video  ( clk_sys       ),
     .ce_pix     ( pxl_cen       ),
@@ -618,8 +627,8 @@ u_arcade_video(
     .VGA_SL     ( scan2x_sl     ),
 
     .gamma_bus  ( gamma_bus     ),
-    .fx         ( status[5:3]   ), // scanlines
-    .forced_scandoubler( force_scan2x )
+    .fx         ( video_fx      ), // scanlines
+    .forced_scandoubler( force_scan2x | hq2x_no )
 );
 
 jtframe_board #(
@@ -859,7 +868,7 @@ video_freak u_crop(
 wire rot_clk;
 
 `ifdef JTFRAME_VERTICAL
-    jtframe_de25_rotate u_rotate(
+    screen_rotate u_rotate(
         .CLK_VIDEO      ( scan2x_clk     ),
         .CE_PIXEL       ( scan2x_cen     ),
 

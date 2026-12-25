@@ -5,7 +5,6 @@ jtframe/target/de25:
     - jtframe_de25.sv
     - jtframe_de25_dual_ram.v
     - jtframe_de25_pace.v
-    - jtframe_de25_video.v
     - pll.sv
 jtframe/target/mister:
   - get:
@@ -13,7 +12,6 @@ jtframe/target/mister:
     - jtframe_mister_status.v
     - jtframe_target_info.sv
     - jtframe_mr_ddrmux.v
-    - sync_fix.sv
   - when: [ JTFRAME_SAVEGAME ]
     get:
       - jtframe_mister_cartsave.v

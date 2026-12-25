@@ -163,11 +163,11 @@ always @(posedge `EMU.DDRAM_CLK) begin
 end
 
 `ifdef JTFRAME_VERTICAL
-// the turned picture: its module writes a pixel once and does not look at BUSY
+// the turned picture: a pixel is written when BUSY is low, and lost when the queue in front is full
 integer  rot_n=0, rot_lost=0;
-always @(posedge `FRAME.u_rotate.CLK_VIDEO) if( `FRAME.u_rotate.DDRAM_WE ) begin
-    rot_n = rot_n+1;
-    if( `FRAME.u_rotate.DDRAM_BUSY!==1'b0 ) rot_lost = rot_lost+1;
+always @(posedge `FRAME.u_rotate.CLK_VIDEO) begin
+    if( `FRAME.u_rotate.DDRAM_WE && `FRAME.u_rotate.DDRAM_BUSY===1'b0 ) rot_n = rot_n+1;
+    if( `FRAME.u_rotate.ram_wr && `FRAME.u_rotate.wq_full!==1'b0 ) rot_lost = rot_lost+1;
 end
 `endif
 

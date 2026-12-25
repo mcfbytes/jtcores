@@ -9,7 +9,7 @@ below is an estimate and every timing margin comes from data sheets and simulati
 - **One target, no per-core change.** `de25` counts as `mister` wherever JTFRAME asks for the target's name
   (`src/jtframe/macros/de25.go`): the `[mister]` sections, the clock-enable tables and the PLL choice are the same, so
   the generated game module of a core is the same file for both boards.
-- **The framework is used as it is.** `fw/` holds its `sys/`, `de25/`, `tb/` and `docs/` at commit 152b982 without a
+- **The framework is used as it is.** `fw/` holds its `sys/`, `de25/`, `tb/` and `docs/` at commit 206dc07 without a
   change. What it lacks is worked around in this target's own files and listed under "Framework requests".
 - **The project is exported, not built in place.** The framework's tools expect one folder with a fixed layout.
 - **Beta and private cores are refused.** The beta lock opens with a key made for `mister` and `pocket`; a build here
@@ -218,20 +218,14 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 
 ## Framework requests
 
-1. `sys/arcade_video.v`: `hcnt` and `vcnt` are given a value inside `always` blocks, which the framework's own lint
-   refuses, `sl` is used before its declaration, and `video_mixer`'s input `HDMI_FREEZE` is left open. This target has
-   a copy with other names (`hdl/jtframe_de25_video.v`).
-2. `sync_fix`, which `arcade_video` needs, is only in `sys/sys_top.v`, which a DE25 project does not contain.
-   When 1 and 2 are done in the framework (its C7), this target's copies must go, or `sync_fix` is defined twice.
-3. `de25/tools/qfiles.py`: `preprocess` misses `` `ifdef `` and `` `endif `` that do not start a line.
-4. A white border for light guns (Sinden), as on MiSTer. It affects flstory, rastan and s18, and the beta sys1.
-5. `screen_rotate` writes to DDR without looking at BUSY (the framework's C14). Vertical cores use the same text, as
-   `jtframe_de25_rotate`. The port takes 13.8 million single writes a second. At the game's own resolution that is
-   enough. It is not enough with HQ2x from 6 MHz on (24 million), nor with the plain doubled picture (any scan line effect or the forced
-   scan doubler) at 7 MHz and above: arblst, cal50, cps1, cps15, cps2, pang and rumble, all with 8 MHz.
-   Then pixels of the turned picture are lost. When C14 is done, take the framework's module.
-6. The DDR loader and the line frame buffer look at BUSY. `ddr_axi4` must not raise it because read data is on its way, as
-   `ddr_ll` does (C13). In simulation it does not. Do not set `MISTER_DE25_DDRAM_LL` here before C13 is done.
+1. `de25/tools/qfiles.py`: `preprocess` misses `` `ifdef `` and `` `endif `` that do not start a line.
+2. A white border for light guns (Sinden), as on MiSTer. It affects flstory, rastan and s18, and the beta sys1.
+
+Done in 206dc07, and this target's own copies are gone: `arcade_video`, `screen_rotate` and `sync_fix`. The framework's
+`screen_rotate` puts pixels in a queue while DDR is busy. That carries it over a stall, not over a rate above the port's 13.8 million
+single writes a second: HQ2x from 6 MHz on (24 million), and the plain doubled picture (any scan line effect or the
+forced scan doubler) at 7 MHz and above, may still lose pixels. Those are arblst, cal50, cps1, cps15, cps2, pang and rumble, all with 8 MHz.
+Simulate one with `ver/top/run.py` and its effect options before its board test.
 
 ## Upstream bugs found
 

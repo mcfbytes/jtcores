@@ -26,10 +26,12 @@ import qfiles  # noqa: E402  the framework's reader of Quartus files
 
 KIND = {'.v': 'VERILOG_FILE', '.sv': 'SYSTEMVERILOG_FILE', '.vhd': 'VHDL_FILE'}
 # shared video modules that jtframe_de25.sv uses and the framework's de25.qip does not list
-SYS_VIDEO = ('video_freak.sv', 'video_mixer.sv', 'video_freezer.sv', 'gamma_corr.sv',
+SYS_VIDEO = ('arcade_video.v', 'video_freak.sv', 'video_mixer.sv', 'video_freezer.sv', 'gamma_corr.sv',
              'scandoubler.v', 'hq2x.sv')
 # macros for the config string, simulations or jtframe itself, that no HDL file reads
 NOT_HDL = {'SEPARATOR', 'CORE_OSD', 'TARGET', 'MISTER_EXTRA', 'JTFRAME_PLLSIM'}
+# macros that target/mister/mister.qsf sets by itself
+DE10_ONLY = {'ARCADE_SYS', 'USE_SDRAM'}
 # RAMs with two clocks: the names of their clocks and of the second port's write enable
 DUAL = {'jtframe_dual_ram': ('clk0', 'clk1', 'we1'), 'jtframe_dual_nvram': ('clk0', 'clk1', 'we_b'),
         'jtframe_dual_nvram16': ('clk0', 'clk1', 'we1b'), 'jtframe_sys6809_dma': ('clk', 'dma_clk', 'dma_we')}
@@ -360,6 +362,10 @@ class Export:
         os.mkdir(other)
         self.jtframe('files', 'syn', core, '--target=mister', cwd=other)
         self.de10 = [f for f in self.qip(os.path.join(other, 'files.qip')) if f.endswith('.sdc')]
+        cmd = ['cfgstr', core, '--target=mister', '--output=quartus'] + self.defs()
+        cmd += ([] if self.args.debug else ['--nodbg']) + (['--undef=' + self.args.undef] if self.args.undef else [])
+        self.m10 = [x for x in self.jtframe(*cmd, cwd=other).splitlines()
+                    if re.search(r'VERILOG_MACRO "(\w+)', x).group(1) not in NOT_HDL]
 
     @staticmethod
     def qip(path):
@@ -557,10 +563,24 @@ class Export:
         head = [x for x in base if x.startswith('#')]
         write(os.path.join(self.out, 'de25', 'sdc_disposition'),
               '\n'.join(head + ['%s|%s' % d for d in disp]) + '\n')
-        write(os.path.join(self.out, 'files.qip'),
-              '# SPDX-License-Identifier: GPL-3.0-or-later\n# The DE10-Nano build\'s constraint files, for '
-              'de25/tools/port-check.py. This project has no DE10-Nano revision\n' +
+        # what the DE10-Nano build of target/mister has, for de25/tools/port-check.py
+        rev = self.m['CORENAME'].lower()
+        write(os.path.join(self.out, rev + '.qsf'),
+              '# SPDX-License-Identifier: GPL-3.0-or-later\n# The macros and constraint files of the DE10-Nano build, for '
+              'de25/tools/port-check.py to compare. Not a project that builds\n' +
+              ''.join('set_global_assignment -name VERILOG_MACRO "%s=1"\n' % x for x in sorted(DE10_ONLY)) +
+              '\n'.join(self.m10) + '\nset_global_assignment -name QIP_FILE files.qip\n')
+        write(os.path.join(self.out, 'files.qip'), '# SPDX-License-Identifier: GPL-3.0-or-later\n' +
               ''.join('set_global_assignment -name SDC_FILE %s\n' % r for r, _ in disp))
+        base = read(os.path.join(FW, 'de25', 'de10_revision')).splitlines()
+        write(os.path.join(self.out, 'de25', 'de10_revision'),
+              '\n'.join([x for x in base if x.startswith('#')] + [rev]) + '\n')
+        names = {re.search(r'VERILOG_MACRO "(\w+)', x).group(1) for x in self.m10}
+        write(os.path.join(self.out, 'de25', 'macro_disposition'), '# SPDX-License-Identifier: GPL-3.0-or-later\n' +
+              '# The macros of the DE10-Nano build that this build does not set (de25/tools/port-check.py)\n' +
+              ''.join('%s|not set|no HDL file reads it\n' % x for x in sorted(DE10_ONLY)) +
+              ('JTFRAME_REGRESSION|not set|the capture for regression tests is in the MiSTer target alone\n'
+               if 'JTFRAME_REGRESSION' in names else ''))
         return ['de25/jtframe_de25.sdc'] + out
 
     def clocks(self):
@@ -625,7 +645,7 @@ class Export:
         for f in ('COPYING.GPL3', 'LICENSE'):
             shutil.copyfile(os.path.join(FW, f), os.path.join(self.out, f))
         # the Template's own parts
-        for f in ('de25/rtl/pll.sv', 'de25/files_de25.qip', 'de25/sdc_disposition'):
+        for f in ('de25/rtl/pll.sv', 'de25/files_de25.qip', 'de25/sdc_disposition', 'de25/de10_revision'):
             os.remove(os.path.join(self.out, f))
 
     def record(self, clocks):
