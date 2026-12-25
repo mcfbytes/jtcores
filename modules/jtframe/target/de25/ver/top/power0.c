@@ -97,7 +97,8 @@ static int timers;
 
 /* the timers of JTFRAME and of the cores with their own: the module and the parameter or line where the blanking starts */
 static const struct { const char *module, *param; int line; } timer[] = {
-    { "jtframe_vtimer", "VB_START", 0 }, { "jtcps1_timing", NULL, 238 }, { "jtgng_timer", NULL, 496 }, { NULL, NULL, 0 }
+    { "jtframe_vtimer", "VB_START", 0 }, { "jtcps1_timing", NULL, 238 }, { "jtgng_timer", NULL, 496 },
+    { "jts16_vtimer", NULL, 224 }, { NULL, NULL, 0 }
 };
 
 static void lastlines(vpiHandle scope)

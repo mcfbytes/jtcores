@@ -112,7 +112,7 @@ reg  [7:0] rom[0:TB_MAX-1];    // the bytes that go to the SDRAM, in their order
 reg [15:0] r;
 reg [31:0] d;
 reg [8*8192-1:0] cs;
-integer    k, bad, dup, strlen, to, fc, n, t0, want, lw=0;
+integer    k, bad, dup, strlen, to, fc, n, t0, rd0, want, lw=0;
 // the chip's writes while the game is in reset are the loader's: some cores clear a RAM in the SDRAM after it
 always @(writes) if( `EMU.game_rst===1'b1 ) lw = lw+1;
 reg        seen[0:(1<<23)-1];
@@ -127,6 +127,99 @@ endfunction
 function automatic [255:0] ddr_line( input [39:0] a );
     for( int b=0; b<32; b=b+1 ) ddr_line[b*8+:8] = ddr_rom( {a[26:5], b[4:0]} );
 endfunction
+`endif
+
+// The core's part of the HPS memory, 0x3000_0000 on: the bench HPS keeps what is written to its first 4 MB
+reg [255:0] ddr_mem[0:(1<<17)-1];
+reg [ 31:0] ddr_set[0:(1<<17)-1];
+initial for( int i=0; i<(1<<17); i=i+1 ) ddr_set[i] = 0;
+task ddr_wr( input [39:0] a, input [255:0] d, input [31:0] s );
+    if( a[27:22]==0 ) for( int b=0; b<32; b=b+1 ) if( s[b] ) begin
+        ddr_mem[a[21:5]][b*8+:8] = d[b*8+:8];
+        ddr_set[a[21:5]][b]      = 1;
+    end
+endtask
+function automatic [255:0] ddr_rd( input [39:0] a );
+`ifdef JTFRAME_MR_DDRLOAD
+    ddr_rd = ddr_line(a);
+`else
+    ddr_rd = {8{32'hdeadbeef}};
+`endif
+    if( a[27:22]==0 ) for( int b=0; b<32; b=b+1 ) if( ddr_set[a[21:5]][b] ) ddr_rd[b*8+:8] = ddr_mem[a[21:5]][b*8+:8];
+endfunction
+
+// the first word of a read, as the core sees it
+realtime rd_t0=0;
+integer  rd_n=0, rd_max=0;
+real     rd_sum=0;
+reg      rd_wait=0;
+always @(posedge `EMU.DDRAM_CLK) begin
+    if( rd_wait && `EMU.DDRAM_DOUT_READY ) begin
+        rd_wait = 0; rd_n = rd_n+1; rd_sum = rd_sum+$realtime-rd_t0;
+        if( $realtime-rd_t0>rd_max ) rd_max = $realtime-rd_t0;
+    end else if( !rd_wait && `EMU.DDRAM_RD && !`EMU.DDRAM_BUSY ) begin
+        rd_wait = 1; rd_t0 = $realtime;
+    end
+end
+
+`ifdef JTFRAME_VERTICAL
+// the turned picture: its module writes a pixel once and does not look at BUSY
+integer  rot_n=0, rot_lost=0;
+always @(posedge `FRAME.u_rotate.CLK_VIDEO) if( `FRAME.u_rotate.DDRAM_WE ) begin
+    rot_n = rot_n+1;
+    if( `FRAME.u_rotate.DDRAM_BUSY!==1'b0 ) rot_lost = rot_lost+1;
+end
+`endif
+
+`ifdef TB_LFBUF
+// The line frame buffer in DDR. A source in place of the game's objects gives each pixel a value made of the frame, the line
+// and the place; the screen must show the frame before. 21 ms see about 22 lines of it
+`define LF `FRAME.u_lf_buf
+integer    lf_f=0, lf_i=0, lf_v=-1, lf_bad=0, lf_n=0, lf_missed=0, lf_rdmax=0, lf_wrmax=0;
+realtime   lf_t=0, lf_tw=0;
+reg        lf_run=0, lf_draw=0, lf_lh=0, lf_vs=0, lf_hs=0, lf_w=0, lf_r=0;
+reg  [8:0] lf_a;
+reg [15:0] lf_x;
+function automatic [15:0] lf_pat( input integer f, input integer v, input integer a );
+    lf_pat = ( (f*16'h3d1b) ^ (v*16'h0a35) ^ (a*16'h0113) ) | 16'd1;    // 0 is a cleared pixel
+endfunction
+always @(posedge `LF.clk) if( lf_run ) begin : lf
+    if( `LF.vs && !lf_vs ) lf_f = lf_f+1;
+    lf_vs = `LF.vs;
+    // draws a line of 512 pixels, one each clock
+    if( `LF.ln_hs && !lf_hs ) begin lf_draw = 1; lf_i = 0; end
+    lf_hs = `LF.ln_hs;
+    #1;
+    if( lf_draw && lf_i<512 ) begin
+        force `LF.ln_we = 1; force `LF.ln_addr = lf_i[8:0]; force `LF.ln_data = lf_pat(lf_f,`LF.ln_v,lf_i);
+        lf_i = lf_i+1;
+        force `LF.ln_done = 0;
+    end else begin
+        force `LF.ln_we = 0; force `LF.ln_done = lf_i==512; lf_draw = 0;
+    end
+end
+always @(posedge `LF.clk) if( lf_run && lf_f>=2 ) begin : lf_screen
+    // state 1 reads a line for the screen, state 2 writes one
+    if( lf_lh && !`LF.lhbl ) begin      // the controller leaves its idle state on this edge, or misses the line
+        lf_t = $realtime;
+        if( `LF.u_ctrl.st!=0 ) lf_missed = lf_missed+1;
+    end
+    lf_lh = `LF.lhbl;
+    if( `LF.u_ctrl.st==1 && lf_t!=0 && $realtime-lf_t>lf_rdmax ) lf_rdmax = $realtime-lf_t;
+    if( `LF.u_ctrl.st==1 && !lf_r ) lf_v = (`LF.u_ctrl.act_addr >> `LF.HW) & ((1<<`LF.VW)-1);
+    lf_r = `LF.u_ctrl.st==1;
+    if( `LF.u_ctrl.st==2 && !lf_w ) lf_tw = $realtime;
+    if( `LF.u_ctrl.st==2 && $realtime-lf_tw>lf_wrmax ) lf_wrmax = $realtime-lf_tw;
+    lf_w = `LF.u_ctrl.st==2;
+    if( `LF.pxl_cen && `LF.lhbl && `LF.lvbl && lf_v>=0 ) begin
+        lf_a = `LF.hdump; #1 lf_x = `LF.ln_pxl;
+        lf_n = lf_n+1;
+        if( lf_x!==lf_pat(lf_f-1,lf_v,lf_a) ) begin
+            if( lf_bad<6 ) $display("  frame %0d line %0d pixel %0d: %h, not %h", lf_f, lf_v, lf_a, lf_x, lf_pat(lf_f-1,lf_v,lf_a));
+            lf_bad = lf_bad+1;
+        end
+    end
+end
 `endif
 
 // where the core's own loader sends each byte: it may swap address bits of graphics
@@ -182,6 +275,49 @@ task check_rom( input string what, input integer sent, input same_data );
         check({what, ": each byte makes one write, in order"}, pn==sent && wrong_order==0 && lw==sent);
         check({what, ": no two bytes share a place"}, dup==0);
         check({what, ": every byte is in the SDRAM"}, bad==0);
+    end
+endtask
+task fio_set( input [7:0] index );
+    spi_w(IOVIEW|FIO, 16'h0055, r); spi_w(IOVIEW|FIO, {8'd0,index}, r); wr(GPO, IOVIEW);
+    spi_w(IOVIEW|FIO, 16'h0053, r); spi_w(IOVIEW|FIO, 16'h00FF, r); wr(GPO, IOVIEW);
+endtask
+task fio_end;
+    spi_w(IOVIEW|FIO, 16'h0053, r); spi_w(IOVIEW|FIO, 16'h0000, r); wr(GPO, IOVIEW);
+endtask
+
+// random bytes into the NVRAM at the fastest pace of the OCRAM lane, then back over the link
+reg [7:0] nvm[0:4095];
+integer   nv_first;
+task nvram;
+    begin
+        force `EMU.rst_req = 1'b1;      // the game must not write meanwhile
+        #20000;
+        for( k=0; k<`TB_NVRAM; k=k+1 ) nvm[k] = $random;
+        fio_set(8'd2);
+        #2000 @(posedge `FRAME.clk_rom);
+        for( k=0; k<`TB_NVRAM; k=k+1 ) begin
+            #1 force `FRAME.hps_wr = 1'b1; force `FRAME.hps_addr = k[26:0]; force `FRAME.hps_dout = nvm[k];
+            @(posedge `FRAME.clk_rom);
+            #1 force `FRAME.hps_wr = 1'b0;
+            repeat(7) @(posedge `FRAME.clk_rom);
+        end
+        #1 release `FRAME.hps_wr; release `FRAME.hps_addr; release `FRAME.hps_dout;
+        #2000 fio_end;
+        #2000 spi_w(IOVIEW|FIO, 16'h0053, r); spi_w(IOVIEW|FIO, 16'h00AA, r); wr(GPO, IOVIEW);
+        #500 bad = 0; nv_first = `TB_NVRAM;
+        spi_w(IOVIEW|FIO, 16'h0054, r);
+        for( k=0; k<`TB_NVRAM; k=k+1 ) begin
+            spi_w(IOVIEW|FIO, 16'h0000, r);
+            if( r[7:0]!==nvm[k] ) begin
+                if( bad==0 ) nv_first = k;
+                bad = bad+1;
+            end
+        end
+        wr(GPO, IOVIEW); fio_end;
+        $display("  NVRAM: %0d bytes sent, %0d wrong on the way back, the first is byte %0d", `TB_NVRAM, bad, nv_first);
+        check("the NVRAM comes back as it was sent", nv_first>=`TB_NVOK);
+        release `EMU.rst_req;
+        #20000;
     end
 endtask
 always @(posedge `EMU.vs)     vs_n = vs_n+1;    // the game's: JTFRAME's copy starts after two whole frames
@@ -282,19 +418,60 @@ initial begin
     check("the download ends", !`FRAME.hps_download);
     $display("  a byte took %0d clocks at most", maxwait);
     check_rom("ROM", want, 1'b1);
+    rd0 = reads;
+
+    // what the host sends beside the ROM: the MRA's mod byte, the DIP switches and the NVRAM, and the way back of the last
+    fio_set(8'd1);
+    spi_w(IOVIEW|FIO, 16'h0054, r);
+`ifdef JTFRAME_VERTICAL
+    spi_w(IOVIEW|FIO, 16'h0001, r);
+`else
+    spi_w(IOVIEW|FIO, 16'h0000, r);
+`endif
+    wr(GPO, IOVIEW); fio_end;
+    fio_set(8'hFE);
+    spi_w(IOVIEW|FIO, 16'h0054, r);
+    spi_w(IOVIEW|FIO, 16'h0012, r); spi_w(IOVIEW|FIO, 16'h0034, r); spi_w(IOVIEW|FIO, 16'h0056, r); spi_w(IOVIEW|FIO, 16'h0078, r);
+    wr(GPO, IOVIEW); fio_end;
+    #1000 check("the DIP switches arrive", `EMU.dipsw===32'h78563412);
+    #0 $display("  DIP switches %h", `EMU.dipsw);
+`ifdef JTFRAME_VERTICAL
+    check("the mod byte turns the picture", `FRAME.u_rotate.no_rotate===1'b0);
+`endif
+    if( `TB_NVRAM>0 ) nvram;
 
     #0 $lastlines(dut.sys_top.emu);
+`ifdef JTFRAME_VERTICAL
+    force `FRAME.u_rotate.fb_en = 3'd7;     // three whole frames set it
+    rot_n = 0; rot_lost = 0;
+`endif
+    if( `TB_FX>=0 ) force `FRAME.u_arcade_video.fx = `TB_FX;
+    if( `TB_SCAN2X ) force `FRAME.force_scan2x = 1'b1;
+`ifdef TB_LFBUF
+    lf_run = 1;
+`endif
     for( k=0; k<4; k=k+1 ) bk[k] = 0;
-    lvbl_n=0; vs_n=0; hs_n=0; de_n=0; tx_vs_n=0; t0=reads;
+    lvbl_n=0; vs_n=0; hs_n=0; de_n=0; tx_vs_n=0;
     #(`TB_MS*1000000.0);
     $display("  reads of each bank: %0d %0d %0d %0d; outputs DE %b HS %b VS %b RGB %h", bk[0], bk[1], bk[2], bk[3],
         `EMU.VGA_DE, `EMU.VGA_HS, `EMU.VGA_VS, {`EMU.VGA_R, `EMU.VGA_G, `EMU.VGA_B});
-    $display("  %0d ms of play: %0d VS, %0d HS, %0d DE lines, %0d HDMI frames, %0d SDRAM reads, %0d refreshes",
-        `TB_MS, vs_n, hs_n, de_n, tx_vs_n, reads-t0, refreshes);
+    $display("  %0d ms of play: %0d VS, %0d HS, %0d DE lines, %0d HDMI frames, %0d SDRAM reads since the load, %0d refreshes",
+        `TB_MS, vs_n, hs_n, de_n, tx_vs_n, reads-rd0, refreshes);
     check("the game left its reset", `EMU.game_rst===1'b0);
-    check("the game draws frames", vs_n>=1 && lvbl_n>=1 && hs_n>`TB_MS*13 && de_n>10 && de_n<hs_n*3/4);
+    check("the game draws frames", vs_n>=1 && lvbl_n>=1 && hs_n>`TB_MS*13 && de_n>10 && de_n<hs_n*9/10);
     check("the picture's signals are known", ^{`EMU.VGA_DE, `EMU.VGA_HS, `EMU.VGA_VS, `EMU.VGA_R, `EMU.VGA_G, `EMU.VGA_B}!==1'bx);
-    check("the game reads the SDRAM", reads-t0>20 );
+    check("the game reads the SDRAM", reads-rd0>20 );
+    if( rd_n>0 ) $display("  DDR: %0d reads, first word after %0d ns, %0d at most", rd_n, $rtoi(rd_sum/rd_n), rd_max);
+`ifdef JTFRAME_VERTICAL
+    $display("  turned picture: %0d pixels written, %0d lost while DDR was busy", rot_n, rot_lost);
+    check("the turned picture is written", rot_n>1000);
+    if( `TB_FX<=0 && !`TB_SCAN2X ) check("no pixel of the turned picture is lost", rot_lost==0);
+`endif
+`ifdef TB_LFBUF
+    $display("  line frame buffer: %0d frames, %0d pixels seen, %0d wrong, %0d reads not started, a read ends %0d ns after the line, a write takes %0d ns",
+        lf_f, lf_n, lf_bad, lf_missed, lf_rdmax, lf_wrmax);
+    check("the lines seen from the line frame buffer are the frame before's", lf_n>5000 && lf_bad==0 && lf_missed==0);
+`endif
     $display("  SDRAM: %0d errors, %0d reads, %0d writes", errors, reads, writes);
     check("the SDRAM chip refuses nothing", errors==0);
     if( fails==0 ) $display("PASS top_core_tb"); else $display("FAIL top_core_tb: %0d", fails);

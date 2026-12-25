@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Elaborates an exported project's real top (de25_top, emu, hps_io) with Icarus, and runs top_core_tb.sv on it.
 
-usage: run.py <project> [--out DIR] [--elab] [--no-scaler] [--ms N] [--bytes N] [--ascal FILE]
+usage: run.py <project> [--out DIR] [--elab] [--no-scaler] [--ms N] [--bytes N] [--ascal FILE] [--nvram N]
+              [--ddr-read NS] [--ddr-write NS] [--fx N] [--scan2x] [--zero] [--short-erase]
 Every net must be declared before its use, and the clocks of each RAM with two ports must be what its DE25_CLK says.
 --elab stops after these two checks. The VHDL files run as GHDL's netlists and the framework's IP as the
 framework's models. Needs iverilog, vvp, ghdl and yosys with slang."""
@@ -14,6 +15,9 @@ import subprocess
 import sys
 
 FX68K = ('fx68k.sv', 'fx68kAlu.sv', 'uaddrPla.sv')
+# the HPS port's own delays that give what was measured on the board from the core's side: 457 ns to the first word of a
+# random read, and one single write each 72 ns
+DDR_READ, DDR_WRITE = 320, 250
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -36,7 +40,7 @@ def init0(s):
                   r'\1\n  integer z_\2; initial for (z_\2=0; z_\2<=\3; z_\2=z_\2+1) \2[z_\2] = 0;', s, flags=re.M)
 
 
-def rom_file(prj, core, macros, n):
+def rom_file(prj, core, macros, n, zero):
     """a ROM file with some random bytes at the start of each region: (is header, address, value) of each byte"""
     def num(k):
         v = macros.get(k)
@@ -52,15 +56,16 @@ def rom_file(prj, core, macros, n):
         for k, v in enumerate(starts[1:]):
             w = (v // unit).to_bytes(2, 'little' if par.get('BALUT_REVERSE', 1) else 'big')
             head[2 * k:2 * k + 2] = w
-        prom = [k for k in range(par['BALUT_LEN']) if k >= 4]
-        starts = starts[:-len(prom)] if prom else starts
+        g = re.search(r"\.BALUT_PROM\s*\(\s*8'b([01]{8})", gen)       # entries that go to PROMs, not to the SDRAM
+        prom = int(g.group(1), 2) if g else 0xf0
+        starts = [0] + [x for k, x in enumerate(starts[1:]) if not prom >> k & 1]
     else:
         starts = [0] + [x for x in (num('JTFRAME_BA%d_START' % k) for k in (1, 2, 3)) if x]
         end = num('JTFRAME_PROM_START')
         starts = [x for x in starts if end is None or x < end]
     part = max(256, (n - size) // len(starts))
     rom = [(1, k, head[k]) for k in range(size)]
-    rom += [(0, size + s + k, rng.randrange(256)) for s in sorted(set(starts)) for k in range(part)]
+    rom += [(0, size + s + k, 0 if zero and s == 0 else rng.randrange(256)) for s in sorted(set(starts)) for k in range(part)]
     return rom, size
 
 
@@ -70,9 +75,18 @@ def main():
     p.add_argument('--out', default=None)
     p.add_argument('--elab', action='store_true')
     p.add_argument('--no-scaler', action='store_true', help='an empty ascal and slow HDMI clocks, for longer runs')
-    p.add_argument('--ms', type=int, default=5, help='time to play after the ROM load')
+    p.add_argument('--ms', type=int, default=5, help='time to play after the ROM load. Cores that keep RAM in the SDRAM '
+                   'erase it first, for up to 15 ms, and read nothing until then')
     p.add_argument('--bytes', type=int, default=1200)
     p.add_argument('--ascal', help="GHDL's netlist of the scaler: made if it is not there, for runs of many cores")
+    p.add_argument('--nvram', type=int, help='bytes of NVRAM that must come back (default: ver/nvram.txt)')
+    p.add_argument('--ddr-read', type=int, default=DDR_READ, help='ns from a DDR read on the HPS port to its data')
+    p.add_argument('--ddr-write', type=int, default=DDR_WRITE, help='ns from a DDR write on the HPS port to its answer')
+    p.add_argument('--fx', type=int, default=-1, help="the menu's scan line effect; 1 is HQ2x")
+    p.add_argument('--scan2x', action='store_true', help='forced_scandoubler')
+    p.add_argument('--zero', action='store_true', help='zeros at the start of the ROM. A 68000 then runs from address 0; random '
+                   'vectors can send it to an address where it halts')
+    p.add_argument('--short-erase', action='store_true', help='erases 4096 words of each RAM in the SDRAM, not all: up to 160 ms less')
     a = p.parse_args()
     prj = os.path.abspath(a.project)
     out = os.path.abspath(a.out or os.path.join(prj, 'output_files', 'sim'))
@@ -114,10 +128,16 @@ def main():
     open(os.path.join(out, 'stubs.sv'), 'w').write(stubs)
     open(os.path.join(out, 'build_id.v'), 'w').write('`define BUILD_DATE "000000"')
     bfm = open(os.path.join(prj, 'tb', 'de25', 'hps_subsys_bfm.sv')).read()
-    if 'JTFRAME_MR_DDRLOAD' in macros:      # the ROM that the host left at 0x3000_0000 of the core's DDR
-        bfm, n = re.subn(r'^(\telse) (f2s_rd = f2s_beat\(a\);)$', r"\1 if (a[39:28] == 12'h00B) "
-                         r"f2s_rd = top_core_tb.ddr_line(a);\n\1 \2", bfm, flags=re.M)
-        assert n == 1
+    # the core's DDR at 0x3000_0000: the ROM that the host left there, and what the core writes
+    bfm, n = re.subn(r'^(\telse) (f2s_rd = f2s_beat\(a\);)$', r"\1 if (a[39:28] == 12'h00B) f2s_rd = top_core_tb.ddr_rd(a);\n\1 \2",
+                     bfm, flags=re.M)
+    bfm, k = re.subn(r'^(\t+)(if \(ix >= 0\) begin)$', r"\1if (wa[39:28] == 12'h00B) top_core_tb.ddr_wr(wa, wq_d[0], wq_s[0]);\n\1\2",
+                     bfm, flags=re.M)
+    bfm, m = re.subn(r'arq_t\.push_back\(f2s_now \+ F2S_LAT\)', 'arq_t.push_back(f2s_now + %d)' % (a.ddr_read // 10), bfm)
+    bfm, w = re.subn(r'bq_t\.push_back\(f2s_now \+ F2S_LAT\)', 'bq_t.push_back(f2s_now + %d)' % (a.ddr_write // 10), bfm)
+    assert (n, k, m, w) == (1, 1, 1, 1)
+    # the cores' DDR users outside the two areas that the framework's bench knows
+    bfm = re.sub(r'^.*\$display\("  -- f2s: A[RW] outside.*$', '', bfm, flags=re.M)
     open(os.path.join(out, 'hps_subsys_bfm.sv'), 'w').write(bfm)
     txps = re.search(r'^PIX_TX_PS=(\d+)$', open(os.path.join(prj, 'de25', 'ip', 'make-ip.sh')).read(), re.M).group(1)
 
@@ -181,6 +201,13 @@ def main():
                 src.append(os.path.join(out, swap[b]))
         elif b in FX68K or f in gsp:
             continue
+        elif b == 'jtframe_ram_rq.v' and a.short_erase:
+            t = open(f).read()
+            t, n = re.subn(r"\{erased,erase_cnt\}<= erase_cnt\+1'd1;", "{erased,erase_cnt} <= erase_cnt==4095 ? {1'b1,{AW{1'b0}}} : erase_cnt+1'd1;", t)
+            assert n == 1
+            src.append(os.path.join(out, b))
+            open(src[-1], 'w').write(t)
+            print('  only 4096 words of each RAM in the SDRAM are erased')
         elif '/rtl/' in f and '/sys/' not in f and re.search(r'function\s+automatic', text[f]):
             src.append(os.path.join(out, b))        # this vvp stops at some of them; none calls itself
             with open(src[-1], 'w') as fh:
@@ -195,13 +222,19 @@ def main():
     f_sd, ps = mhz[3][:-2].split('@')
     double = abs(float(f_sd) / float(mhz[0]) - 2) < 0.01
     core = open(os.path.join(prj, 'EXPORT')).read().split()[1]
-    rom, header = rom_file(prj, core, macros, a.bytes)
+    if a.nvram is None:
+        with open(os.path.join(HERE, '..', 'nvram.txt')) as fh:
+            a.nvram = int(dict(x.split() for x in fh if x[0] != '#').get(core, 0))
+    rom, header = rom_file(prj, core, macros, a.bytes, a.zero)
     open(os.path.join(out, 'load.hex'), 'w').write(''.join('%x%07x%02x\n' % (h << 3 | x >> 28, x & 0xfffffff, v) for h, x, v in rom))
     d = ['-D%s=%s' % kv for kv in macros.items()]
     d += ['-DJTFRAME_DE25_CLKCHECK=1', '-DDE25_PIX_TX_PS=' + txps, '-DMISTER_OCRAM_POLL=8', '-DEMU=dut.sys_top.emu',
           '-DFRAME=dut.sys_top.emu.u_frame', '-DTB_BASE_MHZ=' + mhz[0], '-DTB_SDRAM_NS=%g' % (int(ps) / 1000),
           '-DTB_SDRAM_FROM=' + ('outclk_2' if double else 'outclk_0'), '-DTB_CTL=' + ('u_sdram.u_io' if 'JTFRAME_SDRAM_CACHE' in macros else 'u_sdram'), '-DTB_MS=%d' % a.ms,
-          '-DTB_BYTES=%d' % len(rom), '-DTB_HEADER=%d' % header, '-DTB_OUT="%s"' % out]
+          '-DTB_BYTES=%d' % len(rom), '-DTB_HEADER=%d' % header, '-DTB_OUT="%s"' % out,
+          '-DTB_NVRAM=%d' % min(4096, a.nvram), '-DTB_NVOK=%d' % a.nvram, '-DTB_FX=%d' % a.fx, '-DTB_SCAN2X=%d' % a.scan2x]
+    if 'JTFRAME_LF_BUFFER' in macros and 'JTFRAME_MR_LF_BRAM' not in macros:
+        d.append('-DTB_LFBUF')
     vvp = os.path.join(out, 'top.vvp')
     iv = ['iverilog', '-g2012', '-Wimplicit', '-s', 'top_core_tb'] + d + ['-I', '.', '-I', out, '-I', 'rtl', '-I',
           'sys/de25', '-I', 'sys']
@@ -216,7 +249,9 @@ def main():
         w = re.sub(r'^ascal_nl nl\(.*$', '', w, flags=re.M)
         open(os.path.join(out, 'ascal_none.sv'), 'w').write(w)
         # the HDMI, audio and DDR clocks do not reach this core: slow ones save time
-        for half in ('3.367', '20.345', '(5.0)'):
+        # but the DDR clock stays at its 100 MHz when the core uses DDR
+        ddr = [x for x in ('JTFRAME_VERTICAL', 'JTFRAME_LF_BUFFER', 'JTFRAME_MR_GAME_DDR', 'JTFRAME_MR_DDRLOAD') if x in macros]
+        for half in ('3.367', '20.345') + (() if ddr else ('(5.0)',)):
             stubs = stubs.replace(half, '(40.0)' if half[0] == '(' else '200.0')
         open(os.path.join(out, 'stubs.sv'), 'w').write(stubs)
         src = [os.path.join(out, 'ascal_none.sv') if x.endswith('/ascal_wrap.sv') else x for x in src
@@ -232,7 +267,7 @@ def main():
     print('PASS elaboration of de25_top: %d Verilog files, %d VHDL entities, no implicit net' % (len(ver), len(nets)))
     sh(['iverilog-vpi', '--name=power0', os.path.join(HERE, 'power0.c')], out)
     with open(os.path.join(out, 'run.log'), 'w') as fh:
-        subprocess.run(['vvp', '-n', '-M', out, '-m', 'power0', vvp] + (['+clocks'] if a.elab else []), cwd=prj,
+        subprocess.run(['stdbuf', '-oL', 'vvp', '-n', '-M', out, '-m', 'power0', vvp] + (['+clocks'] if a.elab else []), cwd=prj,
                        stdout=fh, stderr=subprocess.STDOUT)
     log = open(os.path.join(out, 'run.log')).read()
     print('\n'.join(x for x in log.splitlines() if re.match(r'  |PASS|FAIL', x)))

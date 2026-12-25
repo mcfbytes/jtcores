@@ -1,0 +1,19 @@
+# The cores whose NVRAM the menu saves, and the bytes of it that ver/top/run.py sends and reads back (2048 at most).
+# JTFRAME_IOCTL_RD in the other cores is for their debug builds or dumps
+88game 2048
+cal50 2048
+cps1 128
+cps15 128
+cps2 128
+narc 2048
+outrun 2048
+pang 128
+riders 128
+roadf 2048
+s16 2048
+s18 2048
+shanon 2048
+shouse 2048
+simson 128
+tmnt 128
+track 2048
