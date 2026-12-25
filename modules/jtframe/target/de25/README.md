@@ -3,8 +3,8 @@
 A JTFRAME target for Terasic's DE25-Nano (Intel Agilex 5), on the MiSTer framework for that board.
 
 Status: 83 of the 98 cores with a MiSTer configuration export, and each project passes the static checks and
-elaborates. gng, mikie, simson, ajax, roadf and cps1 were also simulated. **No core has been built with Quartus or has run on a
-board.**
+elaborates. 79 of them also pass a simulation of the real top. **No core has been built with Quartus or has run on a
+board.** Nine must wait for a measurement or a decision, see NOTES.md.
 
 ## Use
 
@@ -20,7 +20,8 @@ this repository:
 | `rtl/` | the core, JTFRAME and the generated files. `EXPORT` lists the two kinds of changes made to them |
 | `*.hex`, `*.bin` in the root | what `$readmemh` reads |
 | `jtgng_DE25.qsf` | the framework's template and JTFRAME's macros |
-| `EXPORT` | the commits it comes from, and a checksum |
+| `licences/` | the licence text of each module in `rtl/`; `FILES` says which file has which |
+| `EXPORT` | the commits it comes from, the generator's hash, the RAMs that both ports write, and a checksum |
 
 Build it with Quartus Prime Pro 26.3:
 
@@ -29,6 +30,8 @@ Build it with Quartus Prime Pro 26.3:
     de25/tools/build.sh
 
 `export.py --help` shows the options. Projects are release builds; `--debug` keeps JTFRAME's debug features.
+
+`export.py` stops if the `jtframe` program was built from other sources than this branch's. Build it again then.
 
 ## Cores that it refuses
 
@@ -48,7 +51,7 @@ None of these needs Quartus. All paths are below this folder; `$P` is the export
 | project files, macros, pins | `cd $P; python3 -I de25/tools/port-check.py --pre jtgng_DE25` |
 | language that Quartus Prime Pro refuses | `ver/lint.py $P <scratch>` (after `fetch-baseline.sh`) |
 | the framework's top level | `cd $P; sh tb/de25/static.sh` |
-| real top level: elaboration, menu text, ROM load, SDRAM, video | `ver/top/run.py $P` |
+| real top level: elaboration, menu text, ROM load, DIP switches, NVRAM, SDRAM, DDR, video | `ver/top/run.py $P --no-scaler` |
 | SDRAM controller against a strict chip | `ver/sdram/run.sh` |
 | RAMs with two clocks against the other targets' text | `ver/ram/run.sh` |
 | `export.py`'s changes to the exported text | `ver/test_export.py` |

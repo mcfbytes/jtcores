@@ -1,8 +1,8 @@
 # The DE25-Nano target: decisions, numbers and open points
 
-Status: 83 cores export and pass the static checks, and six of them were simulated (tables at the end). **None has been
-built or has run on a board.** Every size below is an estimate and every timing margin comes from data sheets and
-simulation.
+Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. **None has been
+built or has run on a board.** Nine wait for a decision or a measurement: see "Read window" and "Other cores". Every size
+below is an estimate and every timing margin comes from data sheets and simulation.
 
 ## Decisions
 
@@ -36,6 +36,14 @@ simulation.
   declaration says. 18 files of JTFRAME, its modules and the cores do this, among them the 6801 core, whose 5-bit
   `jsr_sel` picks the microcode's subroutine. `export.py` moves each such declaration up, in the exported copy alone, and
   lists them in `EXPORT`. The order of declarations has no other meaning in Verilog.
+- **The generator must be this branch's.** An older `jtframe` takes `de25` for an unknown name: no `[mister]` sections,
+  other clocks and no refusal of betas, all without an error. `export.py` asks it for a beta core first and stops unless
+  it refuses. It also stops if the program was built from other sources than those of HEAD. `EXPORT` holds its hash.
+- **Licences.** `licences/` in the project holds the licence of each module that has files in `rtl/`, and
+  `licences/FILES` says which file is under which. tms34010 is MIT; ikaopm and jttc0030cmd are BSD, and their
+  notices must stay with the source.
+- **Two definitions of a module** stop the export. That will happen when the framework gets a DE25 form of a module that
+  this target has a copy of (requests 1, 2 and 5 below): remove the copy in the commit that updates `fw/`.
 - **Generated files.** Microcode (`*.vh`, `*.uc`) and `jt<core>_header.v` go into the project. An include file that is
   nowhere stops the export.
 
@@ -122,12 +130,9 @@ Two waits were too short for this chip and now follow the clock (`jtframe_sdram6
 | 48 MHz, three set-ups (32-bit reads; 16, 32 and 64-bit reads; auto-precharge), 1 ms each | no error, all data right |
 | 96 MHz at 180 degrees, the same three and cps1's | no error, all data right |
 | 49.15, 50.35 and 53.37 MHz, 32-bit reads | no error, all data right |
-| pads: SDRAM clock out plus data in | 48 MHz: clean from 0.2 to 11 ns; 96 MHz: clean at 4, 5, 6 and 7 ns, not at 3 or 8 |
+| pads: SDRAM clock out plus data in | see "Read window" |
 | 56 MHz | refused: tRCD and tRP |
 | seven planted faults, among them the other boards' refresh time at 96 MHz | all seen |
-
-The clean ranges are for the data sheet's limits. The delays of this board's pads are not known. In the framework's
-porting notes a controller at 85.9 MHz that samples as late as this one was clean from 135 to 225 degrees.
 
 The chip also has an extended mode register, which this controller does not write. Its state after power-up is not specified.
 
@@ -140,6 +145,43 @@ Clocks where the controller's fixed waits are thin or too short on this chip (tR
 | cps3 (beta) | 103.1 MHz | CL2 at 9.7 ns | **outside the rating** |
 
 These need a decision before they are built. A second wait state would change the memory's latency against the DE10.
+
+### Read window
+
+T is the controller's clock, p the SDRAM clock's phase, R the pads' round trip: SDRAM clock out plus data in. A word comes
+at p + 8 + R at the latest and stays until T + p + 1.8 + R. Both figures are from page 22 of the sheet, -6 grade at CL2: tAC2
+and tOHN, the hold time without a load (2.5 ns with 30 pF).
+
+| set-up | taken at | clean for R, computed | clean for R, bench |
+|---|---|---|---|
+| 48 MHz, data taken on the SDRAM's clock (all cores without `JTFRAME_180SHIFT`) | p + T | up to 12.8 ns | 0.2 to 11 (all that were tried) |
+| 96 MHz, p = 4.2 ns | 2T | 4.4 to 8.6 | 5 to 8.4 |
+| 96 MHz, p = 5.208 ns (180 degrees, as exported) | 2T | 3.4 to 7.6 | 3.6 to 7.4 |
+| 96 MHz, p = 6.2 ns | 2T | 2.4 to 6.6 | 3 to 6 |
+| 56 MHz, p = 8.929 ns (180 degrees, as exported) | 2T | 7.1 to 18.8 | 7.4 to 11 |
+| 56 MHz, p = 11.905 ns (240 degrees) | 2T | 4.2 to 15.8 | 4.3 to 11 |
+| 56 MHz, p = 12.65 ns (255 degrees) | 2T | 3.4 to 15.1 | 3.6 to 11 |
+
+(The 56 MHz rows use a chip that allows the 17.86 ns of tRCD and tRP.)
+
+**R on this board is about 3.9 to 9.1 ns** over the four timing corners. This is derived from the Quartus timing of another port's CPS1
+on the same board: slacks of +0.948 and +1.093 ns with input delays of 5.6 and 2.4 ns, if its SDRAM clock was at 180
+degrees as its notes say. No fit of this target has confirmed it. It follows:
+
+- **96 MHz (cps1, cps15, cps2, narc): no phase works on the sheet's figures.** The window is 4.2 ns wide and R moves by 5.2 ns. The
+  first build will miss read setup by about 1.5 ns. A typical chip is faster than the sheet: MemTest ran clean at
+  101.6 MHz on one board. So these cores wait for a memory test with this controller at 96 MHz. It must give the range of clean
+  phases on more than one board, and then someone must decide which tAC and tOH the SDC may use. Until then the SDC keeps the sheet's.
+- **56 MHz (ktiger, wardnr): 180 degrees is wrong for this board**, apart from tRCD and tRP. The next word arrives before the
+  capture edge, so the core would read wrong data. The phase must be about 250 degrees; 240 degrees is 0.3 ns short.
+- **48 to 53.4 MHz: the read window is met** with 3.7, 3.3, 2.8 and 1.7 ns to spare at 48, 49.15, 50.35 and 53.37 MHz.
+  The other port takes the data on the controller's clock, about 5 ns earlier, and has no margin left at 50 MHz. Commands
+  and write data have p - 1.5 ns before the SDRAM's edge. At 50.35 MHz p is 4.965 ns, where the other port has almost none
+  left. If a fit misses there, move the phase later (`pll.tbl`): the read window here moves with it.
+
+**The hold check.** With the data taken at 2T, `syn/jtframe_de25.sdc` has `-setup -end 2` and `-hold -end 0`, so that the next word
+must not come before 2T. The MiSTer target has `-hold -end 1`, which compares with the edge before and is always met.
+This is a deliberate difference. The bench reads every word wrong where the check with 0 fails.
 
 ## Size of gng, estimated
 
@@ -159,11 +201,16 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 
 ## Risks
 
-- The SDRAM clock phase and the pad delays, until a memory test has run on the board.
+- The SDRAM clock phase and the pad delays, until a memory test has run on the board (see "Read window").
 - The SDRAM's pins must sit in I/O-cell registers, as the phases assume. Check the fit report of the first build.
 - `syn/jtframe_de25.sdc` has never been read by Quartus. It reports a critical warning if its clock is missing.
-- RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. Quartus Prime Pro may
-  add logic for that or refuse; look at the RAM report of the first build.
+- RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The framework's lessons
+  say that Quartus Prime Pro refuses explicit old data on an M20K that both ports write (messages 16338, 23309, 23865).
+  From this RTL it may make a block RAM with undefined data in that case, add logic, or use registers. Another port of these cores got block RAMs from RTL of
+  this style. If the mode is "don't care", "0 differences" in `ver/ram` does not describe the hardware when both ports
+  meet on one address. Every core has such RAMs: `two-write` in `EXPORT` names them. In the first synthesis report, check the
+  read-during-write mode and the added logic of each. For "don't care", show that the ports cannot meet, or add
+  forwarding (SNES's `snes_a5_tdp` with `OLD=1` is an example).
 - The framework's lint does not see preprocessor directives in the middle of a line. `ver/lint.py` runs it a second
   time on a copy without them.
 - `jtframe mra` names the RBF as for MiSTer. Names and a release for this board are not settled.
@@ -179,8 +226,12 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 3. `de25/tools/qfiles.py`: `preprocess` misses `` `ifdef `` and `` `endif `` that do not start a line.
 4. A white border for light guns (Sinden), as on MiSTer. It affects flstory, rastan and s18, and the beta sys1.
 5. `screen_rotate` writes to DDR without looking at BUSY (the framework's C14). Vertical cores use the same text, as
-   `jtframe_de25_rotate`. At the game's own resolution the writes fit, 13.8 million a second. With HQ2x at 6 MHz or
-   more, pixels of the turned picture can be lost when DDR is busy. When C14 is done, take the framework's module.
+   `jtframe_de25_rotate`. The port takes 13.8 million single writes a second. At the game's own resolution that is
+   enough. It is not enough with HQ2x from 6 MHz on (24 million), nor with the plain doubled picture (any scan line effect or the forced
+   scan doubler) at 7 MHz and above: arblst, cal50, cps1, cps15, cps2, pang and rumble, all with 8 MHz.
+   Then pixels of the turned picture are lost. When C14 is done, take the framework's module.
+6. The DDR loader and the line frame buffer look at BUSY. `ddr_axi4` must not raise it because read data is on its way, as
+   `ddr_ll` does (C13). In simulation it does not. Do not set `MISTER_DE25_DDRAM_LL` here before C13 is done.
 
 ## Upstream bugs found
 
@@ -190,6 +241,8 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 - vigil, `jtvigil_game.v` drives `ioctl_din`, which is no port in a release build. It has no effect.
 - `jtframe_mister.sv` gives the board module the host's write strobe, which stays low in a DDR load. So only the first
   load after configuration holds the game in reset. This target does the same. The host loads a core again for each game.
+- s18 has the output `dip_flip` without a driver (`jts18_game.v`). It reads as 0 on the DE10-Nano. Under `MISTER_DE25` it
+  is 0 in the text, so that no tool has to choose. It feeds the direction of the turned picture.
 - jt9346: its RAM names two clocks that are one net in every core.
 
 ## Other cores
@@ -199,25 +252,34 @@ strict lint, and elaborates with no net used before its declaration (`ver/all.py
 fit, meet timing or work. The other 15 are refused: the eight betas (bombjack, cps3, harier, meikyu, nemsis, pole, sys1,
 taitox), xmen, prmr and rungun (private repository), and moo, ngp, ngpc and slap (`JTFRAME_SKIP`).
 
-One core of each harder group was simulated as the real top, with the menu text, a ROM load, some lines of the picture
-at the end of a frame and the strict SDRAM chip. roadf passes too, with the same kind of RAM as ajax:
+`ver/top/run.py` ran on all of them. 79 pass, each for a few milliseconds of play.
+The others:
 
-| core | group |
-|---|---|
-| mikie | 49.1 MHz, turned picture |
-| simson | ROM load through DDR |
-| ajax | ROM load through DDR, a RAM that both clocks write, turned picture |
-| cps1 | 96 MHz SDRAM, a RAM in the SDRAM that is cleared after reset, a ROM header with the regions' places, ROM load through DDR, 68000 |
+- ktiger and wardnr fail as they must: the strict SDRAM chip refuses their tRCD and tRP at 56 MHz.
+- narc fails: see below.
+- roller sets its lines by program, and a random ROM has none: its counter then runs 512 lines of 85 us. In 46 ms one frame ended
+  and 502 of 538 lines were visible, which the bench does not accept as a picture. All its other checks pass.
+
+A random ROM shows little about some cores. With random vectors their 68000 halts, and cores with RAM in the SDRAM erase it for up
+to 160 ms before they read anything. So blkout, cps15, cps2, gals, grad3, rastan and vlfied ran with zeros at the start of the ROM
+and with 4096 words of each RAM erased (`--zero --short-erase`). The full erase ran only in part.
 
 Work that is known for them:
 
 - gals keeps its frame buffer in block RAM. Its arrays need up to 298 M20K, and with the shell's 61 that is one more than
   the chip has. It probably needs the frame buffer in DDR, or RAMs without unused bits, before it fits.
-- Vertical cores, cores with a frame buffer and narc use DDR, whose random reads are slower on this board (about 457 ns
-  against 172 ns). They must be simulated with that latency first.
+- **DDR while the game runs:** the bench answers like the board: about 457 ns to the first word of a random read, 72 ns for each
+  single write.
+  - The turned picture (42 vertical cores): no pixel is lost at the game's own resolution. See framework request 5 for the rest.
+  - outrun's line frame buffer: a test pattern came back without a wrong pixel or a missed line. Only the first 22 lines or so of one frame
+    were compared (7,195 pixels). A line's read ends 12 us after the line starts with the first word
+    at 501 ns, and 18 us at 1850 ns; a line lasts 64 us. At 12 us per read every pixel is wrong, so the check can fail. The data were
+    those of the bench, not of the game.
+  - narc keeps game data in DDR. That was not checked against the game's needs.
 - 18 cores lose constraints of a module or of their own (see "Constraints" above): 1943, biocom, btiger, karnov, ktiger,
   narc, ninja, outrun, rastan, s16, s16b, s18, sf, shanon, tora, trojan, vlfied and wardnr.
-- narc uses the burst SDRAM controller, whose waits have not been checked against this chip.
+- narc uses the burst SDRAM controller, whose waits have not been checked against this chip. The strict chip model does not know
+  all of its commands, so narc's simulation fails.
 - Hand-made constraint files go to `syn/` under the name that `de25/sdc_disposition` would give them.
 
 ## Board test plan for gng
@@ -230,10 +292,19 @@ Work that is known for them:
 6. Load another core and come back; load gng twice in a row; reset from the menu.
 
 For the other cores, add: every ROM set of a DDR-load core twice in a row (a wrong size at the start shows as a missing
-last bank), the turned picture with HQ2x off and on, and for ajax, cop, roadf and track the parts of the game that the
+last bank), the turned picture with HQ2x, the scan line effects and `forced_scandoubler` off and on, NVRAM and high
+scores kept over a restart, and for ajax, cop, roadf and track the parts of the game that the
 second CPU runs, for some hours.
 
 ## Checks
+
+What the simulation of the top covers since 2026-12-24: menu text; ROM load over the link and at the mailbox's fastest pace; ROM load
+through DDR; mod byte and DIP switches; NVRAM sent and read back (17 cores, `ver/nvram.txt`, 2048 bytes at most); turned picture; line
+frame buffer; every SDRAM command.
+
+What no check covers: the menu's "save NVRAM" request and the host's side of it; controllers, mouse, light gun and spinner;
+sound; cheats; pause and credits; scaler and HDMI; a second core load; any real game code; the picture's content, except
+outrun's line buffer.
 
 For gng, with Icarus 14 and GHDL 7 (development versions) and Go 1.27.
 
@@ -246,16 +317,17 @@ For gng, with Icarus 14 and GHDL 7 (development versions) and Go 1.27.
 | `tb/de25/static.sh` (gng and cps1) | 12,632 checks, 0 failures |
 | elaboration of `de25_top` with `emu` and `hps_io` | pass; no implicit net, no name of the core used before its declaration |
 | simulation of that top | pass: menu text (399 bytes), a ROM load of 1,200 bytes at the fastest pace, one frame end, SDRAM reads for the CPU, characters and scroll, no refused SDRAM command |
+| an old or foreign `jtframe` program | refused by `export.py` |
 | `ver/sdram/run.sh` | pass, see "Memory" |
 | `ver/ram/run.sh` | pass, see "RAMs with two clocks" |
 | other targets, generators | 12,294 output files of 98 cores and 6 targets, before and after: no difference (time stamps and the betas' random dummy key aside) |
-| other targets, HDL | the 22 changed files of JTFRAME, the modules and the cores preprocess to the same text without `MISTER_DE25`, for 4 sets of macros |
+| other targets, HDL | the 23 changed files of JTFRAME, the modules and the cores preprocess to the same text without `MISTER_DE25`, for 4 sets of macros |
 | `go test ./...` | pass |
 | Quartus: synthesis, fit, timing, block RAM and DSP reports | **not run** |
 | on the board | **not run** |
 
-gng's top passed with the framework's scaler and clock rates, and with `--no-scaler`. The bench host sets no video mode,
-so no HDMI frame was made. The framework's own `tb/static.sh` checks the DE10-Nano shell and was not run here.
+The tops ran with `--no-scaler`; an earlier version of the bench also passed gng with the framework's scaler. The bench host sets no
+video mode, so no HDMI frame was made. The framework's own `tb/static.sh` checks the DE10-Nano shell and was not run here.
 
 The bench host sets `DDR_CTRL.RUN` as a real one must: without it the framework answers every DDR read with zeros, and a
 DDR load fills the SDRAM with zeros without any error. The bench compares each byte with the host's.

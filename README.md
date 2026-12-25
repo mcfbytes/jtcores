@@ -35,7 +35,8 @@ Master branch health:
 Branch `de25` adds a JTFRAME target for the DE25-Nano (Intel Agilex 5). `jtcore gng -t de25` writes a complete project
 for Quartus Prime Pro on the MiSTer framework of that board.
 
-Status: Ghosts'n Goblins is ported, not built, not run on a board. No other core has been checked beyond the export.
+Status: 83 of the 98 cores with a MiSTer configuration export, pass the static checks and elaborate. **None has been
+built with Quartus or has run on a board.**
 See the [target's page](modules/jtframe/target/de25/README.md) and its [notes](modules/jtframe/target/de25/NOTES.md).
 
 # Schematics
