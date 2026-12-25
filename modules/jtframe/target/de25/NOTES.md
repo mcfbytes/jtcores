@@ -183,7 +183,16 @@ degrees as its notes say. No fit of this target has confirmed it. It follows:
 must not come before 2T. The MiSTer target has `-hold -end 1`, which compares with the edge before and is always met.
 This is a deliberate difference. The bench reads every word wrong where the check with 0 fails.
 
-## Size of gng, estimated
+## First Quartus builds (2026-12-25, text of 3cf8514b2; not run on a board)
+
+| | ALMs | M20K | DSP | worst setup | 48 MHz clock, setup | SDRAM read, setup / hold, with the sheet's delays |
+|---|---|---|---|---|---|---|
+| gng | 21,226 (45 %) | 81 | 43 | +0.146 ns, `hdmi_tx_clk` | +5.495 ns | +8.601 / +3.432 ns |
+| mikie | 19,880 (42 %) | 88 | 42 | +0.146 ns, `hdmi_tx_clk` | +6.659 ns | +8.104 / +3.422 ns |
+
+All SDRAM data, address and command pins that change have their registers in the I/O cells.
+
+## Size of gng, as estimated before the build
 
 | | DE10-Nano, published | DE25-Nano, estimate | the chip has |
 |---|---|---|---|
@@ -191,7 +200,7 @@ This is a deliberate difference. The bench reads every word wrong where the chec
 | block RAM | 24 % of 553 M10K, about 133 with the framework | below 194 M20K: one for one, plus 61 for the shell | 358 |
 | DSP | not published | not estimated | 188 |
 
-The shell's figures are taken from the SNES port. Nothing of this has been measured for a JTFRAME core.
+The shell's figures are taken from the SNES port.
 
 The shell has since been measured at 11,700 to 13,200 ALMs, and 14,500 with the second DDR port, on other cores. So gng is
 nearer to 28,000 ALMs than to 25,000.
@@ -202,8 +211,7 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 ## Risks
 
 - The SDRAM clock phase and the pad delays, until a memory test has run on the board (see "Read window").
-- The SDRAM's pins must sit in I/O-cell registers, as the phases assume. Check the fit report of the first build.
-- `syn/jtframe_de25.sdc` has never been read by Quartus. It reports a critical warning if its clock is missing.
+- The SDRAM's pins must sit in I/O-cell registers, as the phases assume. They do in gng and mikie: check each new core's fit report.
 - RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The first builds (gng and mikie,
   2026-12-25) made registers of three arrays: gng's sprite buffer (1,775 ALMs), mikie's video RAM and line buffer. `jtframe_de25_tdp`
   now gives the old data by itself: a write lands a clock late and is forwarded meanwhile. SNES has this form as a quad-port block.
