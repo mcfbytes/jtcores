@@ -214,7 +214,8 @@ wire [COLORW-1:0] red, green, blue;
 wire              LHBL, LVBL;
 wire              hs, vs, sample;
 wire              ioctl_ram;
-wire              game_rx = 1'b1, game_tx; // the board has no user port
+wire              game_rx = 1'b1; // the board has no user port
+wire              game_tx;
 
 `ifndef JTFRAME_SIGNED_SND
 assign AUDIO_S = 1'b1; // Assume signed by default
