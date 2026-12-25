@@ -13,7 +13,7 @@ iverilog -E -o "$out/gold.v" "$hdl" && sed -i 's/\bjtframe_dual_ram\(_cen\)\?\b/
 iverilog -E -DMISTER_DE25 -o "$out/dut.v" "$hdl"
 one() {   # <name> <CLK> <array file> [defines]
     n=$1 c=$2 f=$3; shift 3
-    iverilog -g2012 -s test -DCLKS="$c" "$@" -o "$out/$n.vvp" "$here/test.v" "$out/gold.v" "$out/dut.v" "$f" > "$out/$n.log" 2>&1 &&
+    iverilog -g2012 -s test -DCLKS="$c" -DJTFRAME_DE25_RAMX "$@" -o "$out/$n.vvp" "$here/test.v" "$out/gold.v" "$out/dut.v" "$f" > "$out/$n.log" 2>&1 &&
     vvp -n "$out/$n.vvp" >> "$out/$n.log" 2>&1
     grep -q '^PASS' "$out/$n.log"
 }
@@ -43,4 +43,8 @@ fault nohold 's/assign q = fresh ? q_raw : q_hold;/assign q = q_raw;/'
 want FAIL "fault: no output hold" b4 2 "$out/nohold.v" -DR0=2 -DR1=1
 fault phase 's/both    = t==t_x2;/both    = t!=t_x2;/'
 want FAIL "fault: the slow port on the wrong edge" b5 2 "$out/phase.v" -DR0=2 -DR1=1
+fault nofwd 's/pw1 \&\& pa1==addr0;/1'"'"'b0;/'
+want FAIL "fault: port 0 misses port 1's late write" b7 0 "$out/nofwd.v" -DR0=1 -DR1=1
+fault early 's/raw1 <= mem\[addr1\];/raw1 <= pw0 \&\& pa0==addr1 ? pd0 : we0 \&\& addr0==addr1 ? data0 : mem[addr1];/'
+want FAIL "fault: port 1 reads new data" b8 0 "$out/early.v" -DR0=1 -DR1=1
 [ $bad = 0 ] && echo "ram bench: PASS" || { echo "ram bench: FAIL"; exit 1; }

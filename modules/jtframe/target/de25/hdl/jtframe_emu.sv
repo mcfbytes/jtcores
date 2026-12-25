@@ -229,6 +229,17 @@ wire [`JTFRAME_LF_VW-1:0] game_vrender, ln_v;
 wire        ln_done, ln_hs, ln_vs, ln_lvbl, ln_we, fb_keep;
 wire [15:0] ln_dout, ln_pxl, ln_data;
 
+// Optional outputs that this game does not have: Quartus Prime Pro reports every net without a driver
+`ifndef JTFRAME_LF_BUFFER
+assign { game_hdump, game_vrender, ln_addr, ln_data, ln_done, ln_we, fb_keep } = 0;
+`endif
+`ifndef JTFRAME_IOCTL_RD
+assign ioctl_din = 0;
+`endif
+`ifndef JTFRAME_STATUS
+assign st_dout = 0;
+`endif
+
 `ifdef JTFRAME_MR_GAME_DDR
 wire [ 7:0] game_ddr_burstcnt, game_ddr_be;
 wire [28:0] game_ddr_addr;
@@ -238,6 +249,9 @@ wire [63:0] game_ddr_din, game_ddr_dout;
 
 // before u_frame: it declares nets that u_frame uses
 `include "jtframe_game_instance.v"
+`ifndef JTFRAME_SAVEGAME
+assign { sav_change, sav_din, sav_wait } = 0;
+`endif
 
 jtframe_de25 #(
     .SDRAMW         ( SDRAMW         ),

@@ -204,13 +204,10 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 - The SDRAM clock phase and the pad delays, until a memory test has run on the board (see "Read window").
 - The SDRAM's pins must sit in I/O-cell registers, as the phases assume. Check the fit report of the first build.
 - `syn/jtframe_de25.sdc` has never been read by Quartus. It reports a critical warning if its clock is missing.
-- RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The framework's lessons
-  say that Quartus Prime Pro refuses explicit old data on an M20K that both ports write (messages 16338, 23309, 23865).
-  From this RTL it may make a block RAM with undefined data in that case, add logic, or use registers. Another port of these cores got block RAMs from RTL of
-  this style. If the mode is "don't care", "0 differences" in `ver/ram` does not describe the hardware when both ports
-  meet on one address. Every core has such RAMs: `two-write` in `EXPORT` names them. In the first synthesis report, check the
-  read-during-write mode and the added logic of each. For "don't care", show that the ports cannot meet, or add
-  forwarding (SNES's `snes_a5_tdp` with `OLD=1` is an example).
+- RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The first builds (gng and mikie,
+  2026-12-25) made registers of three arrays: gng's sprite buffer (1,775 ALMs), mikie's video RAM and line buffer. `jtframe_de25_tdp`
+  now gives the old data by itself: a write lands a clock late and is forwarded meanwhile. SNES has this form as a quad-port block.
+  `ver/ram` compares it with undefined data wherever the block RAM gives none. In each synthesis report, look for messages 276007 and 276009.
 - The framework's lint does not see preprocessor directives in the middle of a line. `ver/lint.py` runs it a second
   time on a copy without them.
 - `jtframe mra` names the RBF as for MiSTer. Names and a release for this board are not settled.
