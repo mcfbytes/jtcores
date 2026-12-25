@@ -231,6 +231,12 @@ wire        lightgun_en;
 
 wire [17:0] core_mod;
 wire [ 7:0] st_lpbuf, game_vol;
+`ifndef JTFRAME_LF_BUFFER
+assign st_lpbuf = 0;
+`endif
+`ifndef JTFRAME_VERTICAL
+assign video_rotated = 0;
+`endif
 wire [ 7:0] paddle_1, paddle_2, paddle_3, paddle_4;
 // Mouse support
 wire [24:0] ps2_mouse;

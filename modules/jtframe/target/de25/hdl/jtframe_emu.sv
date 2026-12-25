@@ -250,7 +250,7 @@ wire [63:0] game_ddr_din, game_ddr_dout;
 // before u_frame: it declares nets that u_frame uses
 `include "jtframe_game_instance.v"
 `ifndef JTFRAME_SAVEGAME
-assign { sav_change, sav_din, sav_wait } = 0;
+assign { sav_change, sav_din, sav_wait, sav_done } = 0;
 `endif
 
 jtframe_de25 #(
