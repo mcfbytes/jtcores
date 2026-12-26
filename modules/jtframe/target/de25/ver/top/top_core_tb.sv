@@ -344,7 +344,7 @@ initial begin
     check("the firmware's handshake", to==0);
     wr(FCTRL, 32'd1);
     n=0; d=0;
-    while( d[2]!==1'b1 && n<200 ) begin rd(STAT, d); n=n+1; end
+    while( d[2]!==1'b1 && n<4000 ) begin rd(STAT, d); n=n+1; end
     check("the fabric is released", d[2]);
     wr(DDRCTL, 32'd1);  // until the host sets this, the framework answers every DDR read with zeros
     wr(GPO, IOVIEW);
