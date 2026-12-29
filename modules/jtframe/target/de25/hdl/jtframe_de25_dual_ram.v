@@ -181,7 +181,8 @@ module jtframe_de25_tdp #(parameter DW=8, AW=10,
 
 (* ramstyle = "no_rw_check" *) reg [DW-1:0] mem[0:(2**AW)-1];
 reg  [DW-1:0] raw0, raw1, fwd0=0, fwd1=0, pd0=0, pd1=0;
-reg  [AW-1:0] pa0=0, pa1=0;
+// kept: an address bit that is always 0 here and at a read port would cost the block RAM (NOTES.md, "RAM inference")
+(* preserve_syn_only *) reg [AW-1:0] pa0=0, pa1=0;
 reg           sel0=0, sel1=0, pw0=0, pw1=0;
 // of two writes to one word at once, port 1's lands
 wire          land0 = pw0 && !(pw1 && pa1==pa0);

@@ -105,6 +105,9 @@ always @(posedge clk, posedge rst) begin
         dr_pal    <= 0;
         hstart_l  <= 0;
     end else begin
+`ifdef MISTER_DE25
+        if( MODEL==0 ) zoom <= 0; // no zoom on S16A: constant 0
+`endif
         idx <= idx>=LAST_IDX ? 3'd7 : (idx + 3'd1); // 7 is the scratch location
         if( !stop ) begin
             st <= st+1'd1;

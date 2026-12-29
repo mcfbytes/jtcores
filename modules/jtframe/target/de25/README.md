@@ -54,6 +54,7 @@ None of these needs Quartus. All paths are below this folder; `$P` is the export
 | real top level: elaboration, menu text, ROM load, DIP switches, NVRAM, SDRAM, DDR, video | `ver/top/run.py $P --no-scaler` |
 | SDRAM controller against a strict chip | `ver/sdram/run.sh` |
 | RAMs with two clocks against the other targets' text | `ver/ram/run.sh` |
+| a two-port RAM that became registers: the check that each build runs after synthesis | `ver/test_ram_check.py [log...]` |
 | `export.py`'s changes to the exported text | `ver/test_export.py` |
 | export, `port-check`, lint and elaboration of every core, as a table | `ver/all.py <scratch> --baseline <dir>` |
 

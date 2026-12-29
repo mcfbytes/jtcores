@@ -110,6 +110,29 @@ The phases are the DE10-Nano's, where they fit a 3.3 V module. On this board the
 - `jt9346` (EEPROM; cps1, cps15, cps2, pang) has its own RAM, whose two clocks are one net in every core. It takes both
   ports from that net.
 
+## RAM inference
+
+`jtframe_de25_tdp` is the array of the forms 0, 2 and 3. Quartus makes a quad-port block of it: two write addresses, the delayed
+`pa0` and `pa1`, and two read addresses, `addr0` and `addr1`.
+
+- **Symptom.** `Info (276012): RAM logic "...|g_one.u_tdp|mem" is uninferred due to too many ports`. It is only an Info. The RAM is
+  made of registers, and the build may still fit, meet timing and end in "DONE".
+- **Where** (builds of 2026-12-29, 5 of 72): twin16 `u_bram_pal` and `u_bram_fram` (`pal_addr[11]` and `fram_addr[13:12]` are 0;
+  91,000 LUTs and 164,000 registers, no fit), dd2 `u_sub|u_shared` (`{1'b0,main_AB}`), ddrbl `u_objbuf` twice (`obj_dcol[8]` is 0),
+  outrun and shanon `u_sound|u_pcm|u_ram` (`{1'b0,cpu_addr}`).
+- **Cause.** One port's address has a bit that is always 0. The delayed write address of that port starts at 0 and gets 0, so synthesis
+  replaces that register by the constant. Then a write address and a read address have one net in common, and Quartus finds
+  "too many ports". A write enable tied to 0 does no harm, and neither does a bit that is always 1: its register starts at 0 and stays.
+- **Fix.** `(* preserve_syn_only *)` on `pa0` and `pa1`. It costs nothing in the RAMs that inferred before. `keep` on the read
+  addresses works too, but puts a LUT in front of each address bit of each RAM. `ramstyle = "M20K"` does not help.
+- **Not solved by it**: both ports have the same bit at 0, or share address bits (one net on `addr0[i]` and `addr1[i]`).
+  No core has that. `keep` on one port's read address solves it, at one LUT for each bit; the memory may also just be too large by half.
+- **Check.** `syn/jtframe_ram_check.tcl` is in each project and stops the flow after synthesis on any such message but 276004 (too small a
+  RAM). For builds made without it: `ver/test_ram_check.py <log or syn.rpt>...`. By eye: ALMs and registers of one RAM
+  instance in the thousands in the synthesis report's "Resource Utilization by Entity".
+
+All of this was tried with synthesis alone, in a small design with one instance for each case, which takes a minute.
+
 ## Memory
 
 gng keeps its ROMs in the SDRAM (the first 64 MB chip) and everything else in block RAM. It uses no DDR.
@@ -215,7 +238,8 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 - RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The first builds (gng and mikie,
   2026-12-25) made registers of three arrays: gng's sprite buffer (1,775 ALMs), mikie's video RAM and line buffer. `jtframe_de25_tdp`
   now gives the old data by itself: a write lands a clock late and is forwarded meanwhile. SNES has this form as a quad-port block.
-  `ver/ram` compares it with undefined data wherever the block RAM gives none. In each synthesis report, look for messages 276007 and 276009.
+  `ver/ram` compares it with undefined data wherever the block RAM gives none. A constant address bit
+  still broke it in five cores, see "RAM inference".
 - The framework's lint does not see preprocessor directives in the middle of a line. `ver/lint.py` runs it a second
   time on a copy without them.
 - `jtframe mra` names the RBF as for MiSTer. Names and a release for this board are not settled.
@@ -243,6 +267,10 @@ Simulate one with `ver/top/run.py` and its effect options before its board test.
 - s18 has the output `dip_flip` without a driver (`jts18_game.v`). It reads as 0 on the DE10-Nano. Under `MISTER_DE25` it
   is 0 in the text, so that no tool has to choose. It feeds the direction of the turned picture.
 - jt9346: its RAM names two clocks that are one net in every core.
+- s16 stopped on `Warning (16788): Net "zoom[14]" does not have a driver at jts16_obj_scan.v`. `zoom` has only an initial value for
+  `MODEL` 0 (S16A) and its one write is in a state that S16A does not reach. It reads as 0 on both boards: the first build's report
+  has `dr_hzoom` and `zoom_sel` "Stuck at GND". Under `MISTER_DE25` it now has 0 as its driver, so no entry in
+  `fwdref16788.allow` is needed. The message names one bit of the net only. s16b and shanon use `MODEL` 1 and do not change.
 
 ## Other cores
 

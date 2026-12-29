@@ -644,6 +644,8 @@ class Export:
                             ignore=shutil.ignore_patterns('__pycache__'))
         for f in ('COPYING.GPL3', 'LICENSE'):
             shutil.copyfile(os.path.join(FW, f), os.path.join(self.out, f))
+        shutil.copyfile(os.path.join(HERE, 'syn', 'jtframe_ram_check.tcl'),
+                        os.path.join(self.out, 'de25', 'jtframe_ram_check.tcl'))
         # the Template's own parts
         for f in ('de25/rtl/pll.sv', 'de25/files_de25.qip', 'de25/sdc_disposition', 'de25/de10_revision'):
             os.remove(os.path.join(self.out, f))

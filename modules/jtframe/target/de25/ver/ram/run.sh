@@ -47,4 +47,30 @@ fault nofwd 's/pw1 \&\& pa1==addr0;/1'"'"'b0;/'
 want FAIL "fault: port 0 misses port 1's late write" b7 0 "$out/nofwd.v" -DR0=1 -DR1=1
 fault early 's/raw1 <= mem\[addr1\];/raw1 <= pw0 \&\& pa0==addr1 ? pd0 : we0 \&\& addr0==addr1 ? data0 : mem[addr1];/'
 want FAIL "fault: port 1 reads new data" b8 0 "$out/early.v" -DR0=1 -DR1=1
+# the array itself against a model, from a file's contents. OLD=<file> compares it with another version of the module too
+awk 'BEGIN { for( i=0; i<32; i++ ) printf "%02x\n", (i*37+11)%256 }' > "$out/init.hex"
+ref=
+if [ -n "${OLD:-}" ]; then
+    sed 's/\bjtframe_de25_\(tdp\|ram_x2\|dual_ram\)\b/old_\1/g' "$OLD" > "$out/old.v"; ref="-DREF=old_tdp $out/old.v"
+fi
+tdp() {   # <PASS or FAIL> <title> <name> <array file> [parameters]
+    w=$1 t=$2 n=$3 f=$4; shift 4
+    p="-Ptest_tdp.SYNFILE=\"$out/init.hex\""; for x; do p="$p -Ptest_tdp.$x"; done
+    # shellcheck disable=SC2086
+    iverilog -g2012 -s test_tdp -DJTFRAME_DE25_RAMX $p $ref -o "$out/$n.vvp" "$here/tdp.v" "$f" > "$out/$n.log" 2>&1 &&
+    vvp -n "$out/$n.vvp" >> "$out/$n.log" 2>&1
+    r="did not run"; grep -q '^FAIL' "$out/$n.log" && r=FAIL; grep -q '^PASS' "$out/$n.log" && r=PASS
+    if [ "$r" = "$w" ]; then echo "ok   $t: $r"; else echo "BAD  $t: $r, expected $w"; bad=1; fi
+    grep -h '^compared' "$out/$n.log" | sed 's/^/       /'
+}
+tdp PASS "array: both ports write" t0 "$new"
+tdp PASS "array: an address bit of port 0 is always 0" t1 "$new" HI0=16
+tdp PASS "array: an address bit of port 1 is always 0" t2 "$new" HI1=16
+tdp PASS "array: the same bit of both is always 0" t3 "$new" HI0=16 HI1=16
+tdp PASS "array: port 0 only reads, two bits always 0" t4 "$new" HI0=24 RO0=1
+tdp PASS "array: port 1 only reads, a bit always 0" t5 "$new" HI1=16 RO1=1
+fault win0 's/pw0 \&\& !(pw1 \&\& pa1==pa0)/pw0/;s/if( pw1 ) mem/if( pw1 \&\& !(pw0 \&\& pa1==pa0) ) mem/'
+tdp FAIL "fault: port 0 wins a double write" t6 "$out/win0.v"
+fault lag 's/raw0 <= mem\[addr0\];/raw0 <= mem[pa0];/'
+tdp FAIL "fault: port 0 reads a clock late" t7 "$out/lag.v"
 [ $bad = 0 ] && echo "ram bench: PASS" || { echo "ram bench: FAIL"; exit 1; }
