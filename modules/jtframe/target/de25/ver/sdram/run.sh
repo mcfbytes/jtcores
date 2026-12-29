@@ -59,17 +59,21 @@ clocks() {
 pads() {   # which pad delays (clock out + data in) each clock and phase takes
     # 56 MHz breaks tRCD and tRP by 0.14 ns. This chip allows that, so that the read window alone shows
     sed 's/tRCD=18.0, tRP=18.0/tRCD=17.8, tRP=17.8/' "$CHIP" > "$out/chip56.v"
+    # 96m: the hold time that syn/jtframe_de25.sdc has at 96 MHz, from runs on the board, not the sheet's
+    sed 's/tOH=1.8/tOH=3.8/' "$CHIP" > "$out/chip96.v"
     # shellcheck disable=SC2086
     for f in "48 20.8333 5.555 clk_ph" "96 10.4167 3.2 clk $HI" "96 10.4167 4.2 clk $HI" "96 10.4167 5.208 clk $HI" \
+             "96m 10.4167 5.208 clk $HI" \
              "96 10.4167 6.2 clk $HI" "56 17.8571 8.929 clk $S180" "56 17.8571 11.905 clk $S180" "56 17.8571 12.65 clk $S180"; do
         set -- $f; mhz=$1 per=$2 ph=$3 cap=$4; shift 4
         good="" chip=$CHIP
         [ "$mhz" = 56 ] && chip=$out/chip56.v
-        for d in 0.2 1 2 3 3.3 3.6 3.9 4.3 5 6 7 7.4 7.8 8.4 9.1 11; do
+        [ "$mhz" = 96m ] && chip=$out/chip96.v
+        for d in 0.2 1 1.3 1.6 2 3 3.3 3.6 3.9 4.3 5 6 7 7.4 7.8 8.4 9.1 11; do
             in=$(awk "BEGIN{print $d/2}")
             if one "p$mhz-$ph-$d" "$per" "$ph" "$cap" "$in" "$in" 200 "$S64" "$chip" $L32 "$@"; then good="$good $d"; fi
         done
-        echo "pads $mhz MHz, SDRAM clock at $ph ns: clean with a round trip of$good ns"
+        echo "pads ${mhz%m} MHz$([ "$mhz" = 96m ] && echo ", tOH 3.8"), SDRAM clock at $ph ns: clean with a round trip of$good ns"
         [ -n "$good" ] || bad=1
     done
 }

@@ -1,8 +1,8 @@
 # The DE25-Nano target: decisions, numbers and open points
 
-Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. **None has been
-built or has run on a board.** Nine wait for a decision or a measurement: see "Read window" and "Other cores". Every size
-below is an estimate and every timing margin comes from data sheets and simulation.
+Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. 74 of them are
+built with Quartus (2026-12-25 to 29). **None has run on a board.** cps1, cps15 and cps2 are ready to build. Six wait (ktiger, wardnr,
+rastan, vlfied, gals, narc): see "Read window", "Memory" and "Other cores". A size or margin is an estimate unless it is said to come from a fit.
 
 ## Decisions
 
@@ -188,6 +188,7 @@ and tOHN, the hold time without a load (2.5 ns with 30 pF).
 | 48 MHz, data taken on the SDRAM's clock (all cores without `JTFRAME_180SHIFT`) | p + T | up to 12.8 ns | 0.2 to 11 (all that were tried) |
 | 96 MHz, p = 4.2 ns | 2T | 4.4 to 8.6 | 5 to 8.4 |
 | 96 MHz, p = 5.208 ns (180 degrees, as exported) | 2T | 3.4 to 7.6 | 3.6 to 7.4 |
+| the same with tOH 3.8 ns, as the SDC has it at 96 MHz | 2T | 1.4 to 7.6 | 1.6 to 7.4 |
 | 96 MHz, p = 6.2 ns | 2T | 2.4 to 6.6 | 3 to 6 |
 | 56 MHz, p = 8.929 ns (180 degrees, as exported) | 2T | 7.1 to 18.8 | 7.4 to 11 |
 | 56 MHz, p = 11.905 ns (240 degrees) | 2T | 4.2 to 15.8 | 4.3 to 11 |
@@ -195,17 +196,56 @@ and tOHN, the hold time without a load (2.5 ns with 30 pF).
 
 (The 56 MHz rows use a chip that allows the 17.86 ns of tRCD and tRP.)
 
-**R on this board is about 3.9 to 9.1 ns** over the four timing corners. This is derived from the Quartus timing of another port's CPS1
-on the same board: slacks of +0.948 and +1.093 ns with input delays of 5.6 and 2.4 ns, if its SDRAM clock was at 180
-degrees as its notes say. No fit of this target has confirmed it. It follows:
+**R is 1.6 to 4.2 ns**, setup and hold of the register and the clocks' uncertainty included. It follows from this target's own fits
+(`jtgng_DE25.sta.rpt`, `jtmikie_DE25.sta.rpt` of 2026-12-25): read setup slack +8.601 ns = 20.833 - 8.0 - R at the slow corner, hold
+slack +3.432 ns = 1.8 + R at the fast one; mikie gives the same within 0.01 ns. At 96 MHz two different PLL outputs are involved,
+which costs about 0.1 ns: 1.57 to 4.33 (computed, no fit yet). An earlier text had 3.9 to 9.1 ns, from another port's CPS1. Its notes name
+only output registers in the I/O cells, and it is not this target's circuit.
 
-- **96 MHz (cps1, cps15, cps2, narc): no phase works on the sheet's figures.** The window is 4.2 ns wide and R moves by 5.2 ns. The
-  first build will miss read setup by about 1.5 ns. A typical chip is faster than the sheet: MemTest ran clean at
-  101.6 MHz on one board. So these cores wait for a memory test with this controller at 96 MHz. It must give the range of clean
-  phases on more than one board, and then someone must decide which tAC and tOH the SDC may use. Until then the SDC keeps the sheet's.
-- **56 MHz (ktiger, wardnr): 180 degrees is wrong for this board**, apart from tRCD and tRP. The next word arrives before the
-  capture edge, so the core would read wrong data. The phase must be about 250 degrees; 240 degrees is 0.3 ns short.
-- **48 to 53.4 MHz: the read window is met** with 3.7, 3.3, 2.8 and 1.7 ns to spare at 48, 49.15, 50.35 and 53.37 MHz.
+**96 MHz (cps1, cps15, cps2): not held back any more.** The owner decided on 2026-12-29 to use the board measurements that exist.
+
+- **When the word is taken.** `jtframe_sdram64` puts READ on the pins at clock 0 and takes the first word from the pins at clock 3: `cmd` and
+  `st[READ]` change together, `DST` is READ + 2, and `dst` is registered with `dout`. MemTest (`rdat3`), PSX (`dq_reg`) and SNES (`rbuf`) do the
+  same; all four were counted in the source. At CL2 the chip sends that word from its edge at T + p, so it has 2T - p until it is
+  taken, and the next word comes T - p before that.
+- **The runs**, all at CL2, with the registers in the I/O cells (seen in fit reports of MemTest and SNES's testers, 36 pins each):
+
+| run on the board | T | p | 2T - p | T - p | result |
+|---|---|---|---|---|---|
+| MemTest 101.6 MHz, 131 and 263 passes over 128 MB; the released PSX has the same setting | 9.842 | 4.921 | **14.76** | 4.92 | clean |
+| MemTest 85.9 MHz, 3 minutes each | 11.640 | 4.364 | 18.92 | **7.28** | clean |
+| | | 5.819, 6.747, 7.275 | 17.5, 16.5, 16.0 | 5.8, 4.9, 4.4 | clean |
+| | | 2.910 | 20.4 | 8.73 | wrong data |
+| SNES's controller 85.9 MHz, 3, 20 and 3 minutes | 11.640 | 5.820, 6.747, 7.275 | 17.5, 16.5, 16.0 | 5.8, 4.9, 4.4 | clean |
+
+  (`de25-bench/memtest-sweep-20261207` and `snesctl-sweep-20261218` on the build machine; `docs/de25-psx-sdram-port.md` of Buildroot_MiSTer.)
+- **The range.** For read data, 2T - p must be 14.76 ns or more and T - p 7.28 or less: 3.1 to 6.1 ns at 96 MHz. Commands and write data were
+  clean with p from 4.36 ns and T - p from 4.37 ns. Both together: **4.4 to 6.0 ns at 96 MHz**. The run that failed does not say which of the two failed.
+- **The phase stays at 180 degrees, 5.208 ns.** It is upstream's, it is the middle of 4.4 to 6.0, and PSX and MemTest are released with 180
+  degrees. The other candidate, 4.6 ns, is the middle for the read data alone; it takes 0.6 ns from the read hold, which is the tight side here, and
+  leaves 0.2 ns to the earliest clean p.
+- **What is tight.** With the sheet's figures and the pads above, at 180 degrees: read setup +3.3 ns, commands +2.6 / +1.3 ns, read hold **-1.8 ns**. (The earlier
+  text expected the setup to fail.) Read hold needs T - p up to 3.4 ns and the hold time of commands and write data at least 3.95, so no phase meets the sheet.
+- **The input delays in `syn/jtframe_de25.sdc`.** Setup keeps the sheet's 8.0 ns, which is stricter than the runs. Hold has
+  tOH = 3.8 ns for the 96 MHz cores instead of 1.8:
+  - The measured builds' pads: the timing reports of PSX, MemTest and NES from 2026-12-10 on have the delays of gng's fit, 4.657 ns to
+    `SDRAM_DQ[0]` and 4.682 ns to `SDRAM_A[0]`, and -0.384 ns from `SDRAM_DQ[0]` into its register; `SDRAM_CLK` takes 6.776 to 6.820 ns.
+    No such report was kept of the sweep's own builds (2026-12-07). NES of the next day has -0.264 ns, so their R may be 0.12 ns more.
+  - So with R = 1.57 ns those pads need tOH = 5.208 - 1.57 = 3.64 ns to pass at 96 MHz. With 3.8 they pass by about 0.16 ns, and pads
+    that are 0.2 ns quicker, 0.3 ns quicker than the sweep's, fail.
+  - The clean run with T - p = 7.28 would allow 7.28 - 1.69 = 5.6 ns. The 1.8 ns between are kept for other boards and temperatures. They are not all
+    margin: if the bench board's R was near the slow end (4.3), its chip showed only 2.9 ns. 3.8 holds if that R was below 3.5; the middle is 2.95.
+- **Conditions**, to check in each fit report: CL2; all SDRAM pins that change in I/O-cell registers (data in, data out and output enable); the
+  phase in the clock table; read setup and hold met with the delays above.
+- **What it does not show.** One board, at room temperature, with other controllers and other traffic, for 3 minutes at the edges of the range. No fit of a 96 MHz
+  core exists. The core's own first run on a board is the test. If it reads wrong data, try 5.5 ns next: T - p is then PSX's 4.92.
+- **narc** has the same clock and gets the same delays, but it uses the burst controller, whose capture was not counted. It still waits.
+
+**The others:**
+
+- **56 MHz (ktiger, wardnr): 180 degrees is wrong for this board**, apart from tRCD and tRP. T - p is 8.9 ns there, and the board read wrong data
+  at 8.73. 240 to 255 degrees give 6.0 to 5.2 ns, inside the clean runs. These two keep the sheet's delays, and no phase meets those.
+- **48 to 53.4 MHz: the read window is met** at both ends: 8.6 and 3.4 ns to spare in the fit of gng at 48 MHz, 8.1 and 3.4 in that of mikie at 49.15 MHz.
   The other port takes the data on the controller's clock, about 5 ns earlier, and has no margin left at 50 MHz. Commands
   and write data have p - 1.5 ns before the SDRAM's edge. At 50.35 MHz p is 4.965 ns, where the other port has almost none
   left. If a fit misses there, move the phase later (`pll.tbl`): the read window here moves with it.
@@ -241,7 +281,7 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 
 ## Risks
 
-- The SDRAM clock phase and the pad delays, until a memory test has run on the board (see "Read window").
+- The SDRAM read hold of the 96 MHz cores: it rests on runs of other controllers on one board (see "Read window").
 - The SDRAM's pins must sit in I/O-cell registers, as the phases assume. They do in gng and mikie: check each new core's fit report.
 - RAM inference: `jtframe_dual_ram` returns old data on the other port when both use one address. The first builds (gng and mikie,
   2026-12-25) made registers of three arrays: gng's sprite buffer (1,775 ALMs), mikie's video RAM and line buffer. `jtframe_de25_tdp`
@@ -316,6 +356,21 @@ Work that is known for them:
 - narc uses the burst SDRAM controller, whose waits have not been checked against this chip. The strict chip model does not know
   all of its commands, so narc's simulation fails.
 - Hand-made constraint files go to `syn/` under the name that `de25/sdc_disposition` would give them.
+
+## cps1, cps15 and cps2
+
+- **Clocks.** SDRAM and its controller at 96 MHz and 180 degrees, the core at 48 MHz. "Read window" has the reasons and what to check in the fit.
+- **Size.** On the DE10-Nano 44, 42 and 43 % of the ALMs. outrun, with 46 % there, has 27,535 of 46,800 here. The arrays need at most 138, 146
+  and 161 M20K, with the shell's 61 up to 222 of 358.
+- **RAMs with two write ports** (line buffers, cps2's object table, the ROM cache) have one clock net on both ports, form 0.
+- **DDR** holds the ROM during the load and the turned picture. No game data are in it. cps1's turned
+  picture in simulation (2026-12-29): no pixel lost with the doubled picture, **40 % lost with HQ2x** (33,831 of 85,173). It is the
+  limit named under "Framework requests"; the DDR port is too slow for it, and the unturned picture does not use it.
+- **QSound** (cps15, cps2) is the DSP16 itself, `jtdsp16`. Its 8 kB program is loaded with the ROM.
+- **Files the user supplies.** cps1: the game's set. cps15 and cps2: also `qsound.zip` with `dl-1425.bin`. cps2: the set must hold the game's
+  `.key` file; the MRA puts it in the ROM's header. The Kabuki keys of cps15 are in the MRA.
+- **Saves.** The EEPROM, 128 bytes, goes through the NVRAM path, and the bench reads it back. The "High Scores" versions of cps2 use a larger
+  EEPROM and a program part (`scorecode`) in the MRA. No check here runs them.
 
 ## Board test plan for gng
 

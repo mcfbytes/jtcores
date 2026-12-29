@@ -3,8 +3,8 @@
 A JTFRAME target for Terasic's DE25-Nano (Intel Agilex 5), on the MiSTer framework for that board.
 
 Status: 83 of the 98 cores with a MiSTer configuration export, and each project passes the static checks and
-elaborates. 79 of them also pass a simulation of the real top. **No core has been built with Quartus or has run on a
-board.** Nine must wait for a measurement or a decision, see NOTES.md.
+elaborates. 79 of them also pass a simulation of the real top. Most are built with Quartus. **No core has run on a
+board.** Six must wait for a measurement or a decision, see NOTES.md.
 
 ## Use
 
