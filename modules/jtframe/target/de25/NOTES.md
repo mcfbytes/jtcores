@@ -131,7 +131,15 @@ The phases are the DE10-Nano's, where they fit a 3.3 V module. On this board the
   RAM). For builds made without it: `ver/test_ram_check.py <log or syn.rpt>...`. By eye: ALMs and registers of one RAM
   instance in the thousands in the synthesis report's "Resource Utilization by Entity".
 
-All of this was tried with synthesis alone, in a small design with one instance for each case, which takes a minute.
+The cases were tried with synthesis alone, in a small design with one instance of each, then in full builds without any 276012:
+
+| core | ALMs before | ALMs after | setup slack after |
+|---|---|---|---|
+| twin16 | no fit | 25,449 | 0.162 ns |
+| dd2 | 31,074 | 23,601 | 0.162 ns |
+| ddrbl | 30,956 | 26,585 | 0.162 ns |
+| outrun | 31,170 | 27,535 | 0.179 ns |
+| shanon | 28,196 | 24,527 | 0.162 ns |
 
 ## Memory
 
