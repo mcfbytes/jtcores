@@ -29,7 +29,7 @@ KIND = {'.v': 'VERILOG_FILE', '.sv': 'SYSTEMVERILOG_FILE', '.vhd': 'VHDL_FILE'}
 SYS_VIDEO = ('arcade_video.v', 'video_freak.sv', 'video_mixer.sv', 'video_freezer.sv', 'gamma_corr.sv',
              'scandoubler.v', 'hq2x.sv')
 # macros for the config string, simulations or jtframe itself, that no HDL file reads
-NOT_HDL = {'SEPARATOR', 'CORE_OSD', 'TARGET', 'MISTER_EXTRA', 'JTFRAME_PLLSIM'}
+NOT_HDL = {'SEPARATOR', 'CORE_OSD', 'TARGET', 'MISTER_EXTRA', 'JTFRAME_PLLSIM', 'DE25_SEED'}
 # macros that target/mister/mister.qsf sets by itself
 DE10_ONLY = {'ARCADE_SYS', 'USE_SDRAM'}
 # RAMs with two clocks: the names of their clocks and of the second port's write enable
@@ -630,6 +630,8 @@ class Export:
             if re.search(r'[\s"$\[\]\\]', v):
                 die('macro %s has a value the project cannot hold: %s' % (k, v))
             lines.append('set_global_assignment -name VERILOG_MACRO "%s=%s"\n' % (k, v))
+        if 'DE25_SEED' in self.m:       # the fitter's, for a core that misses timing by a few ps
+            lines.append('set_global_assignment -name SEED %d\n' % int(self.m['DE25_SEED']))
         with open(qsf, 'a') as fh:
             fh.write(''.join(lines))
         q = ['# SPDX-License-Identifier: GPL-3.0-or-later', '# written by JTFRAME (target/de25/export.py): the core, '
