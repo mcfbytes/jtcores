@@ -35,8 +35,8 @@ Master branch health:
 Branch `de25` adds a JTFRAME target for the DE25-Nano (Intel Agilex 5). `jtcore gng -t de25` writes a complete project
 for Quartus Prime Pro on the MiSTer framework of that board.
 
-Status: 83 of the 98 cores with a MiSTer configuration export, pass the static checks and elaborate. **None has been
-built with Quartus or has run on a board.**
+This is an unofficial port: please report problems with it at https://github.com/mcfbytes/jtcores/issues, not to Jotego.
+77 cores are built with Quartus, and 76 of them showed a good picture on one DE25-Nano. Sound and controls are not checked.
 See the [target's page](modules/jtframe/target/de25/README.md) and its [notes](modules/jtframe/target/de25/NOTES.md).
 
 # Schematics
