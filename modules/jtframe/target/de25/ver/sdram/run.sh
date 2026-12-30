@@ -35,9 +35,9 @@ want() {   # want <PASS|FAIL> <what> then one's arguments
     w=$1 t=$2; shift 2
     if one "$@"; then r=PASS; else r=FAIL; fi
     grep -q '^chip' "$out/$1.log" || r="did not run"
-    if [ $r = "$w" ]; then echo "ok   $t: $r"; else echo "BAD  $t: $r, expected $w"; bad=1; fi
+    if [ "$r" = "$w" ]; then echo "ok   $t: $r"; else echo "BAD  $t: $r, expected $w"; bad=1; fi
     grep -h '^checked\|^chip' "$out/$1.log" | sed 's/^/       /'
-    [ $r = "$w" ] || grep -h '^  \|rror' "$out/$1.log" | head -8
+    [ "$r" = "$w" ] || grep -h '^  \|rror' "$out/$1.log" | head -8
 }
 
 clocks() {
@@ -64,7 +64,7 @@ pads() {   # which pad delays (clock out + data in) each clock and phase takes
     # shellcheck disable=SC2086
     for f in "48 20.8333 5.555 clk_ph" "96 10.4167 3.2 clk $HI" "96 10.4167 4.2 clk $HI" "96 10.4167 5.208 clk $HI" \
              "96m 10.4167 5.208 clk $HI" \
-             "96 10.4167 6.2 clk $HI" "56 17.8571 8.929 clk $S180" "56 17.8571 11.905 clk $S180" "56 17.8571 12.65 clk $S180"; do
+             "96 10.4167 6.2 clk $HI" "56 17.8571 4.464 clk_ph" "56 17.8571 8.929 clk $S180"; do
         set -- $f; mhz=$1 per=$2 ph=$3 cap=$4; shift 4
         good="" chip=$CHIP
         [ "$mhz" = 56 ] && chip=$out/chip56.v
@@ -84,7 +84,7 @@ faults() {   # the model must see each planted fault
     sed 's/dq_oe  <= wr_cycle;/dq_oe  <= 1;/' "$S64" > "$out/f_oe.v"
     want PASS "no fault, 48 MHz" f0 20.8333 5.555 clk_ph 3 2 200 "$S64" "$CHIP" $L32
     want PASS "no fault, 96 MHz" f9 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L32 $HI
-    want FAIL "56 MHz, 180 degrees: tRCD and tRP of 17.86 ns" c56 17.857 8.929 clk 5 4 200 "$S64" "$CHIP" $L32 $S180
+    want FAIL "56 MHz, 90 degrees: tRCD and tRP of 17.86 ns" c56 17.857 4.464 clk_ph 3 2 200 "$S64" "$CHIP" $L32
     sed 's/`ifdef MISTER_DE25/`ifdef NEVER/' "$hdl/sdram/jtframe_sdram64_rfsh.v" > "$out/f_rfsh.v"
     RFSH=$out/f_rfsh.v
     want FAIL "fault: the refresh time of the other boards at 96 MHz" f7 10.4167 5.208 clk 3 2 1000 "$S64" "$CHIP" $L32 $HI

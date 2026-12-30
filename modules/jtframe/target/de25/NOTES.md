@@ -1,7 +1,7 @@
 # The DE25-Nano target: decisions, numbers and open points
 
-Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. 77 of them are
-built with Quartus (2026-12-25 to 29). On the board 76 of 77 loaded with a good picture (2026-12-29; pictures only). Six wait (ktiger, wardnr,
+Status: 86 cores export and pass the static checks, and 82 of them pass a simulation of the real top. 77 were built with
+Quartus (2026-12-25 to 29), all before the merge of upstream's 8eb371398, which changes files in every core. slap, harier and taitox are new and not built. On the board 76 of 77 loaded with a good picture (2026-12-29; pictures only). Six wait (ktiger, wardnr,
 rastan, vlfied, gals, narc): see "Read window", "Memory" and "Other cores". A size or margin is an estimate unless it is said to come from a fit.
 
 ## Decisions
@@ -44,7 +44,7 @@ rastan, vlfied, gals, narc): see "Read window", "Memory" and "Other cores". A si
   notices must stay with the source.
 - **Two definitions of a module** stop the export. That will happen when the framework gets a DE25 form of a module that
   this target has a copy of (requests 1, 2 and 5 below): remove the copy in the commit that updates `fw/`.
-- **Generated files.** Microcode (`*.vh`, `*.uc`) and `jt<core>_header.v` go into the project. An include file that is
+- **Generated files.** Microcode (`*.vh`, `*.uc`) and `jt<core>_header.v` (from `registers` in `mame2mra.toml`, as `bin/gen-header.sh` makes it) go into the project. An include file that is
   nowhere stops the export.
 
 ## Macros of the project
@@ -76,7 +76,7 @@ From 50 MHz, `base = 50 * M / N / C`. The PLL also gives half and double. Same f
 | pll6293 | 50.347222 | 145 / 3 / 48 | 4965 / 4863 |
 | pll6443 | 51.543210 | 167 / 3 / 54 | 2425 / 4850 |
 | pll6671 | 53.365385 | 111 / 2 / 52 | 5495 / 4415 |
-| pll7000 | 56 | 56 / 1 / 50 | 2232 / 4464 |
+| pll7000 | 56 | 56 / 1 / 50 | 4464 / 4464 |
 | pll7159 | 57.272727 | 252 / 5 / 44 | 1984 / 4960 |
 
 With `JTFRAME_180SHIFT` the phase is half a period of the SDRAM clock, as the DE10's `altddio_out` makes it. gng uses
@@ -96,9 +96,9 @@ The phases are the DE10-Nano's, where they fit a 3.3 V module. On this board the
 - `export.py` reads every instance in the project. One clock name on both ports is 0. A second port whose write enable is
   the constant 0 becomes 1 in the exported copy (listed in `EXPORT`). Anything else needs a `DE25_CLK` in the source,
   under `MISTER_DE25`, and the export stops without one. So no list of cores is kept.
-- Both ports write on two clocks in four cores: ajax (`jtajax_sub`, 24 and 48 MHz), cop (`jtcop_prot`, 48 and 24 MHz),
-  roadf and track (`jtframe_sys6809_dma`, 24.6 and 49.1 MHz). They have 2, 3, 2 and 2. In cps2, gng and the line frame
-  buffer the two names are one net, so they have 0.
+- Both ports write on two clocks in one core: cop (`jtcop_prot`, 48 and 24 MHz), form 3. ajax, roadf and track did so too until upstream
+  put both ports of their shared RAMs on the fast clock (merged 2026-12-29). In cps2, gng and the line frame buffer the
+  two names are one net, so they have 0.
 - The behaviour is the same to the clock edge. `ver/ram/run.sh` runs each form beside the text of the other targets, with
   random traffic, and compares both outputs all the time. Seven planted faults or wrong values are seen.
 - `ver/top/run.py` checks on the real top of each core that the clocks are what `DE25_CLK` says.
@@ -191,9 +191,8 @@ and tOHN, the hold time without a load (2.5 ns with 30 pF).
 | 96 MHz, p = 5.208 ns (180 degrees, as exported) | 2T | 3.4 to 7.6 | 3.6 to 7.4 |
 | the same with tOH 3.8 ns, as the SDC has it at 96 MHz | 2T | 1.4 to 7.6 | 1.6 to 7.4 |
 | 96 MHz, p = 6.2 ns | 2T | 2.4 to 6.6 | 3 to 6 |
-| 56 MHz, p = 8.929 ns (180 degrees, as exported) | 2T | 7.1 to 18.8 | 7.4 to 11 |
-| 56 MHz, p = 11.905 ns (240 degrees) | 2T | 4.2 to 15.8 | 4.3 to 11 |
-| 56 MHz, p = 12.65 ns (255 degrees) | 2T | 3.4 to 15.1 | 3.6 to 11 |
+| 56 MHz, p = 4.464 ns (90 degrees, as exported since 2026-12-29), taken on the SDRAM's clock | p + T | up to 9.9 ns | 0.2 to 9.1 |
+| 56 MHz, p = 8.929 ns (180 degrees, as before) | 2T | 7.1 to 18.8 | 7.4 to 11 |
 
 (The 56 MHz rows use a chip that allows the 17.86 ns of tRCD and tRP.)
 
@@ -244,8 +243,8 @@ only output registers in the I/O cells, and it is not this target's circuit.
 
 **The others:**
 
-- **56 MHz (ktiger, wardnr): 180 degrees is wrong for this board**, apart from tRCD and tRP. T - p is 8.9 ns there, and the board read wrong data
-  at 8.73. 240 to 255 degrees give 6.0 to 5.2 ns, inside the clean runs. These two keep the sheet's delays, and no phase meets those.
+- **56 MHz (ktiger, wardnr): the read window is met** since upstream gave these two a 90 degree clock and takes the data on it.
+  tRCD and tRP stay 0.14 ns under the sheet's 18 ns; no phase changes that, so the two still wait for a decision.
 - **48 to 53.4 MHz: the read window is met** at both ends: 8.6 and 3.4 ns to spare in the fit of gng at 48 MHz, 8.1 and 3.4 in that of mikie at 49.15 MHz.
   The other port takes the data on the controller's clock, about 5 ns earlier, and has no margin left at 50 MHz. Commands
   and write data have p - 1.5 ns before the SDRAM's edge. At 50.35 MHz p is 4.965 ns, where the other port has almost none
@@ -327,12 +326,13 @@ three CPS cores). No other target reads that section, and the exports of the oth
 | pang | 37,500 of 94,366 | 0 of 94,791 | 108 |
 | rumble | 29,721 of 86,520 | 0 of 86,970 | 99 |
 
+- taitox, new since the merge, has the macro too: 0 of 94,714 pixels lost with `--fx 1`.
 - cps1 and pang lose nothing on either port with `--scan2x`, and nothing on the fast one with the effects off. The ROM load through DDR is
   right in the three CPS cores. Each pixel sent was also compared with the HPS memory: none wrong.
 - **The margin is thin at 48 MHz.** `ddr_ll` has at most about 12 lines unanswered, so its rate follows the time that the HPS takes to answer a write, and
   the client's clock. `ddr_ll` alone, writing to a new line each time (ns a write):
 
-  | answer after | 125 MHz client | 96 MHz (cps1, cps15, cps2) | 48 MHz (the other four) |
+  | answer after | 125 MHz client | 96 MHz (cps1, cps15, cps2) | 48 MHz (the others) |
   |---|---|---|---|
   | 250 ns, the bench's | 30.0 | 31.2 | 36.0 |
   | 310 ns | 35.0 | 36.1 | 41.6 |
@@ -340,7 +340,7 @@ three CPS cores). No other target reads that section, and the exports of the oth
   | 400 ns | 42.5 | 43.4 | 48.7 |
 
   The board gave 29 ns at 125 MHz (MemTest), so the bench's 250 ns fits it. In the whole core pang is clean at 280 and 310 ns and loses 319
-  of 46,403 pixels at 340; cps1 loses 105 of 37,268 at 400. The runs have no scaler, which shares the HPS port. **Look for specks in these four first.**
+  of 46,403 pixels at 340; cps1 loses 105 of 37,268 at 400. The runs have no scaler, which shares the HPS port. **Look for specks in the 48 MHz cores first.**
 - **The 6 MHz vertical cores lose pixels with HQ2x too**: 1942 lost 4,741 of 47,402 on the plain port. They need 16 million writes a second. They do not
   have the macro; it would cost about 450 ALMs, or 1,200 with the ROM load through DDR.
 - **Loops.** `ddr_ll`'s BUSY follows WE and RD in the same clock, so a client must not make these from BUSY without a register. `screen_rotate`, the ROM load
@@ -364,12 +364,14 @@ Builds of 2026-12-29 (setup is `hdmi_tx_clk`'s in all; hold 0.000 ns or more; po
 
 **pang misses by 0.003 ns, and another seed does not help.** With `DE25_SEED=2` in its `[de25]` section (`export.py` makes the fitter's `SEED` of it)
 the same path, `HDMI_TX_D[14]`, has the same -0.003 ns. Its register and pad are the shell's; without the fast port the slack was 0.018 ns. Open.
+Proposal for the framework, not done and not built: `PIX_TX_PS` 5724 instead of 5555 (17 periods of the 2970 MHz VCO instead of 16.5, inside lint-a5.sh's
+5400 to 6000). It moves 0.17 ns from hold to setup in every core: by arithmetic pang gets +0.166 and 0.476 ns, and the 75 fits in hand keep at least
+0.26 ns of hold. `de25_map.vh`'s `DE25_PIX_TX_PS` has to follow, and the picture needs a look on the board.
 
 ## Upstream bugs found
 
 - jt12, `hdl/jt12_top.v`: `op_result_hd` is connected at line 258 and declared at line 512. The 17 other files with
   such uses are in the `moved` line of each `EXPORT`.
-- ktiger, `cfg/files.yaml`: `jtktiger_header.v` is not listed. `export.py` adds it.
 - vigil, `jtvigil_game.v` drives `ioctl_din`, which is no port in a release build. It has no effect.
 - `jtframe_mister.sv` gives the board module the host's write strobe, which stays low in a DDR load. So only the first
   load after configuration holds the game in reset. This target does the same. The host loads a core again for each game.
@@ -383,12 +385,13 @@ the same path, `HDMI_TX_D[14]`, has the same -0.003 ns. Its register and pad are
 
 ## Other cores
 
-98 cores have a MiSTer configuration. 83 of them export. Each of those projects passes `port-check.py --pre` and the
+99 cores have a MiSTer configuration. 86 of them export. Each of those projects passes `port-check.py --pre` and the
 strict lint, and elaborates with no net used before its declaration (`ver/all.py`). That says nothing about whether they
-fit, meet timing or work. The other 15 are refused: the eight betas (bombjack, cps3, harier, meikyu, nemsis, pole, sys1,
-taitox), xmen, prmr and rungun (private repository), and moo, ngp, ngpc and slap (`JTFRAME_SKIP`).
+fit, meet timing or work. The other 13 are refused: the seven betas (argus, bombjack, cps3, meikyu, nemsis, pole, sys1),
+xmen, prmr and rungun (private repository), and moo, ngp and ngpc (`JTFRAME_SKIP`).
 
-`ver/top/run.py` ran on all of them. 79 pass, each for a few milliseconds of play.
+`ver/top/run.py` ran on all of them after the merge. 82 pass, each for a few milliseconds of play (outrun needs `--ms 21`; cps2 ran with `--ddr-read 380`,
+because at the default the bench's own reset cuts one SDRAM write short).
 The others:
 
 - ktiger and wardnr fail as they must: the strict SDRAM chip refuses their tRCD and tRP at 56 MHz.
@@ -406,7 +409,7 @@ Work that is known for them:
   the chip has. It probably needs the frame buffer in DDR, or RAMs without unused bits, before it fits.
 - **DDR while the game runs:** the bench answers like the board: about 457 ns to the first word of a random read, 72 ns for each
   single write.
-  - The turned picture (42 vertical cores): no pixel is lost at the game's own resolution. See "The turned picture with HQ2x" for the rest.
+  - The turned picture (44 vertical cores): no pixel is lost at the game's own resolution. See "The turned picture with HQ2x" for the rest.
   - outrun's line frame buffer: a test pattern came back without a wrong pixel or a missed line. Only the first 22 lines or so of one frame
     were compared (7,195 pixels). A line's read ends 12 us after the line starts with the first word
     at 501 ns, and 18 us at 1850 ns; a line lasts 64 us. At 12 us per read every pixel is wrong, so the check can fail. The data were

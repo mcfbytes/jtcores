@@ -36,7 +36,7 @@ Branch `de25` adds a JTFRAME target for the DE25-Nano (Intel Agilex 5). `jtcore 
 for Quartus Prime Pro on the MiSTer framework of that board.
 
 This is an unofficial port: please report problems with it at https://github.com/mcfbytes/jtcores/issues, not to Jotego.
-77 cores are built with Quartus, and 76 of them showed a good picture on one DE25-Nano. Sound and controls are not checked.
+86 cores export. 77 were built with Quartus before the merge of 2026-12-29, and 76 of them showed a good picture on one DE25-Nano. Sound and controls are not checked.
 See the [target's page](modules/jtframe/target/de25/README.md) and its [notes](modules/jtframe/target/de25/NOTES.md).
 
 # Schematics

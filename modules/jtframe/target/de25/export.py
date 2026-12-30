@@ -580,7 +580,9 @@ class Export:
               '# The macros of the DE10-Nano build that this build does not set (de25/tools/port-check.py)\n' +
               ''.join('%s|not set|no HDL file reads it\n' % x for x in sorted(DE10_ONLY)) +
               ('JTFRAME_REGRESSION|not set|the capture for regression tests is in the MiSTer target alone\n'
-               if 'JTFRAME_REGRESSION' in names else ''))
+               if 'JTFRAME_REGRESSION' in names else '') +
+              ''.join('%s|not set|this board has no analog output\n' % x for x in ('JTFRAME_CRT480I', 'JTFRAME_CRT480I_RING')
+                      if x in names))
         # the turned picture only writes: without another user of the DDR port synthesis removes ddr_ll's read queues
         if 'MISTER_DE25_DDRAM_LL' in self.m and not DDR_READERS & set(self.m):
             write(os.path.join(self.out, 'de25', 'sdc_messages.allow'), '# SPDX-License-Identifier: GPL-3.0-or-later\n'

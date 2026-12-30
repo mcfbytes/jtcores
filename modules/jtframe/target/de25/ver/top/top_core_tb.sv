@@ -195,6 +195,9 @@ task check_turned;
         $display("  turned picture: %0d places of the memory compared, %0d wrong; %0d of 512 pixels waited at most", rot_seen, rot_bad, rot_deep);
     end
 endtask
+`else
+task fb_wr( input [39:0] a, input [255:0] d, input [31:0] s );     // run.py's HPS calls it for every core
+endtask
 `endif
 
 `ifdef TB_LFBUF

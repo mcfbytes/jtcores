@@ -272,9 +272,9 @@ def main():
     log = subprocess.run(iv + ['-gno-strict-declaration', '-o', vvp] + src, cwd=prj,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     open(os.path.join(out, 'elab.log'), 'w').write(log.stdout)
-    # release builds have no port ioctl_din for debug data: arblst, karnov and vigil drive the name all the same, unread
+    # release builds have no port ioctl_din for debug data: arblst, karnov, taitox and vigil drive the name all the same, unread
     imp = sorted({x for x in re.findall(r'^.*implicit definition.*$', log.stdout, re.M)
-                  if not re.search(r"/jt(arblst|karnov|vigil)_game\.v:\d+: .*'ioctl_din'", x)})
+                  if not re.search(r"/jt(arblst|karnov|taitox|vigil)_game\.v:\d+: .*'ioctl_din'", x)})
     if log.returncode or imp:
         sys.exit('FAIL elaboration (%s/elab.log)\n%s' % (out, '\n'.join(imp[:20]) or log.stdout[-3000:]))
     print('PASS elaboration of de25_top: %d Verilog files, %d VHDL entities, no implicit net' % (len(ver), len(nets)))
