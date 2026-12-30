@@ -127,7 +127,12 @@ The phases are the DE10-Nano's, where they fit a 3.3 V module. On this board the
 - **Fix.** `(* preserve_syn_only *)` on `pa0` and `pa1`. It costs nothing in the RAMs that inferred before. `keep` on the read
   addresses works too, but puts a LUT in front of each address bit of each RAM. `ramstyle = "M20K"` does not help.
 - **Not solved by it**: both ports have the same bit at 0, or share address bits (one net on `addr0[i]` and `addr1[i]`).
-  No core has that. `keep` on one port's read address solves it, at one LUT for each bit; the memory may also just be too large by half.
+  `keep` on one port's read address solves it, at one LUT for each bit; the memory may also just be too large.
+- **Allowed: the mailbox `jtrastan_pc060`** in taitox (`u_hawk` and `u_sup|u_syt`). It holds 8 words of 4 bits: each CPU writes four and
+  reads the other's four. The source pads it to 1024 words with seven zeros on both ports, for block RAM on the DE10-Nano. Here it
+  takes 106 ALUTs and 80 registers (build of 2026-12-30), about what 8 words need. `jtframe_ram_check.tcl` names the two in full, and nothing else.
+  `ver/ram/run.sh` compares the mailbox with the other targets' text. rastan and vlfied have it too, as `u_pc060`, and are not
+  allowed: they are not built, and the check will stop them.
 - **Check.** `syn/jtframe_ram_check.tcl` is in each project and stops the flow after synthesis on any such message but 276004 (too small a
   RAM). For builds made without it: `ver/test_ram_check.py <log or syn.rpt>...`. By eye: ALMs and registers of one RAM
   instance in the thousands in the synthesis report's "Resource Utilization by Entity".

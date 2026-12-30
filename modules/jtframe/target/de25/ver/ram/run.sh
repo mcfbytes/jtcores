@@ -73,4 +73,17 @@ fault win0 's/pw0 \&\& !(pw1 \&\& pa1==pa0)/pw0/;s/if( pw1 ) mem/if( pw1 \&\& !(
 tdp FAIL "fault: port 0 wins a double write" t6 "$out/win0.v"
 fault lag 's/raw0 <= mem\[addr0\];/raw0 <= mem[pa0];/'
 tdp FAIL "fault: port 0 reads a clock late" t7 "$out/lag.v"
+# taitox's mailbox: 8 words of 4 bits, which Quartus makes of registers on this board
+pc=$here/../../../../../../cores/rastan/hdl/jtrastan_pc060.v
+sed 's/\bjtrastan_pc060/gold_pc060/g;s/\bjtframe_dual_ram\b/gold_ram/g' "$pc" > "$out/gold_pc060.v"
+mailbox() {   # <PASS or FAIL> <title> <name> <array file>
+    r="did not run"
+    iverilog -g2012 -s test_mailbox -DJTFRAME_DE25_RAMX -o "$out/$3.vvp" "$here/mailbox.v" "$out/gold_pc060.v" "$pc" "$out/gold.v" \
+        "$out/dut.v" "$4" "$here/../../../../hdl/clocking/jtframe_sync.v" > "$out/$3.log" 2>&1 && vvp -n "$out/$3.vvp" >> "$out/$3.log" 2>&1
+    grep -q '^FAIL' "$out/$3.log" && r=FAIL; grep -q '^PASS' "$out/$3.log" && r=PASS
+    if [ "$r" = "$1" ]; then echo "ok   $2: $r"; else echo "BAD  $2: $r, expected $1"; bad=1; fi
+    grep -h '^compared' "$out/$3.log" | sed 's/^/       /'
+}
+mailbox PASS "mailbox of rastan, taitox and vlfied" m0 "$new"
+mailbox FAIL "fault: the mailbox without the late write" m1 "$out/nofwd.v"
 [ $bad = 0 ] && echo "ram bench: PASS" || { echo "ram bench: FAIL"; exit 1; }

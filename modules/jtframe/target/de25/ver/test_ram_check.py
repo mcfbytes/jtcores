@@ -43,6 +43,17 @@ class Check(unittest.TestCase):
         self.assertFalse(self.lost(HEAD + LINE % ('276004', TDP, 'inappropriate RAM size', 'jtframe_de25_dual_ram.v') +
                                    LINE % ('276007', 'sys_top|ascal|pal1_mem', 'asynchronous read logic', 'ascal.vhd')))
 
+    def test_allowed(self):
+        """taitox's two mailboxes pass by their full names, and nothing like them"""
+        end = '|u_mailbox|u_share|u_ram|u_mem|g_one.u_tdp|mem'
+        def line(name):
+            return HEAD + LINE % ('276012', name, 'too many ports', 'jtframe_de25_dual_ram.v')
+        for inst in ('u_hawk', 'u_sup|u_syt'):
+            name = 'sys_top|emu|u_game|u_game|u_snd|' + inst + end
+            self.assertFalse(self.lost(line(name)))
+            for other in (name + 'x', name[:-4], name.replace('u_snd', 'u_main'), 'x|' + name, name.replace('u_mailbox', 'u_pc060')):
+                self.assertEqual(len(self.lost(line(other))), 1, other)
+
     def test_no_report(self):
         self.assertIn('no synthesis report', tcl().tk.call('jtframe_ram_check', '/nowhere/x.syn.rpt'))
 
