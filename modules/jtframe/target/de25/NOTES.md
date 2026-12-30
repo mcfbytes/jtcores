@@ -362,8 +362,8 @@ Builds of 2026-12-29 (setup is `hdmi_tx_clk`'s in all; hold 0.000 ns or more; po
 | pang | 18,384 | 18,851 | 86 | **-0.003 ns** |
 | rumble | 22,052 | 22,450 | 96 | 0.146 ns |
 
-pang therefore has `DE25_SEED=2` in its `[de25]` section, which `export.py` turns into the fitter's `SEED`. The result of that build
-(`jt-pang-hq3`) was not known when this was written.
+**pang misses by 0.003 ns, and another seed does not help.** With `DE25_SEED=2` in its `[de25]` section (`export.py` makes the fitter's `SEED` of it)
+the same path, `HDMI_TX_D[14]`, has the same -0.003 ns. Its register and pad are the shell's; without the fast port the slack was 0.018 ns. Open.
 
 ## Upstream bugs found
 
