@@ -1,7 +1,7 @@
 # The DE25-Nano target: decisions, numbers and open points
 
-Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. 74 of them are
-built with Quartus (2026-12-25 to 29). **None has run on a board.** cps1, cps15 and cps2 are ready to build. Six wait (ktiger, wardnr,
+Status: 83 cores export and pass the static checks, and 79 of them pass a simulation of the real top. 77 of them are
+built with Quartus (2026-12-25 to 29). On the board 76 of 77 loaded with a good picture (2026-12-29; pictures only). Six wait (ktiger, wardnr,
 rastan, vlfied, gals, narc): see "Read window", "Memory" and "Other cores". A size or margin is an estimate unless it is said to come from a fit.
 
 ## Decisions
@@ -57,6 +57,7 @@ rastan, vlfied, gals, narc): see "Read window", "Memory" and "Other cores". A si
 | `MISTER_OCRAM_FIO_GAP=7` | the slowest pace on offer; the SDRAM needs more, see "ROM load" |
 | `MISTER`, `JTFRAME_...` | from `jtframe cfgstr --target=de25`, the values of the MiSTer target |
 | `MISTER_FB` | vertical cores, for the turned picture; from `jtframe`, as on MiSTer |
+| `MISTER_DE25_DDRAM_LL` | the DDR port's fast form, in the seven vertical cores with 8 MHz pixels: `[de25]` in their `macros.def`. See "The turned picture with HQ2x" |
 
 The DE10-Nano project of a core is JTFRAME's own (`target/mister/mister.qsf`). Its two other macros, `ARCADE_SYS` and
 `USE_SDRAM`, are read by no file of the core or of JTFRAME.
@@ -299,10 +300,70 @@ in the table of all cores that `ver/all.py` writes. A RAM with `DE25_CLK` 1 take
 2. A white border for light guns (Sinden), as on MiSTer. It affects flstory, rastan and s18, and the beta sys1.
 
 Done in 206dc07, and this target's own copies are gone: `arcade_video`, `screen_rotate` and `sync_fix`. The framework's
-`screen_rotate` puts pixels in a queue while DDR is busy. That carries it over a stall, not over a rate above the port's 13.8 million
-single writes a second: HQ2x from 6 MHz on (24 million), and the plain doubled picture (any scan line effect or the
-forced scan doubler) at 7 MHz and above, may still lose pixels. Those are arblst, cal50, cps1, cps15, cps2, pang and rumble, all with 8 MHz.
-Simulate one with `ver/top/run.py` and its effect options before its board test.
+`screen_rotate` puts pixels in a queue while DDR is busy. That carries it over a stall, not over a rate above the port's.
+
+3. The queue of the turned picture and HQ2x at 6 MHz: see the next section. A `screen_rotate` that puts the two pixels of a doubled
+   line into one 64-bit write would halve the writes, on either port. The framework has this on its own list.
+4. `tb/de25/hps_subsys_bfm.sv` answers every F2SDRAM transaction with ID 0. With `MISTER_DE25_DDRAM_LL` the core's port has ID 1, so its
+   writes are never answered and it stops after a few lines. `ver/top/run.py` corrects its own copy.
+
+## The turned picture with HQ2x
+
+HQ2x makes four pixels of each one, and the turned picture writes each alone. Over a line of 384 pixels in 64 us that is 24 million
+a second, one each 41.7 ns. The plain DDR port takes one each 72 ns. The other doubled pictures need half as many, which it does take.
+
+arblst, cal50, cps1, cps15, cps2, pang and rumble therefore set `MISTER_DE25_DDRAM_LL=1` in a `[de25]` section (cps1's `common.def` for the
+three CPS cores). No other target reads that section, and the exports of the other cores do not change.
+
+`ver/top/run.py --fx 1 --ms 6`, turned; pixels lost of all, 2026-12-29:
+
+| core | plain port | fast port | pixels that waited, of 512 |
+|---|---|---|---|
+| cps1 | 33,831 of 85,173 | 0 of 85,700 | 2 |
+| cps15 | 33,717 of 85,003 | 0 of 85,514 | 2 |
+| cps2 | 33,880 of 85,259 | 0 of 85,770 | 2 |
+| arblst | 27,486 of 69,673 | 0 of 70,137 | 108 |
+| cal50 | 37,542 of 94,352 | 0 of 94,810 | 108 |
+| pang | 37,500 of 94,366 | 0 of 94,791 | 108 |
+| rumble | 29,721 of 86,520 | 0 of 86,970 | 99 |
+
+- cps1 and pang lose nothing on either port with `--scan2x`, and nothing on the fast one with the effects off. The ROM load through DDR is
+  right in the three CPS cores. Each pixel sent was also compared with the HPS memory: none wrong.
+- **The margin is thin at 48 MHz.** `ddr_ll` has at most about 12 lines unanswered, so its rate follows the time that the HPS takes to answer a write, and
+  the client's clock. `ddr_ll` alone, writing to a new line each time (ns a write):
+
+  | answer after | 125 MHz client | 96 MHz (cps1, cps15, cps2) | 48 MHz (the other four) |
+  |---|---|---|---|
+  | 250 ns, the bench's | 30.0 | 31.2 | 36.0 |
+  | 310 ns | 35.0 | 36.1 | 41.6 |
+  | 340 ns | 37.4 | 38.6 | 43.4 |
+  | 400 ns | 42.5 | 43.4 | 48.7 |
+
+  The board gave 29 ns at 125 MHz (MemTest), so the bench's 250 ns fits it. In the whole core pang is clean at 280 and 310 ns and loses 319
+  of 46,403 pixels at 340; cps1 loses 105 of 37,268 at 400. The runs have no scaler, which shares the HPS port. **Look for specks in these four first.**
+- **The 6 MHz vertical cores lose pixels with HQ2x too**: 1942 lost 4,741 of 47,402 on the plain port. They need 16 million writes a second. They do not
+  have the macro; it would cost about 450 ALMs, or 1,200 with the ROM load through DDR.
+- **Loops.** `ddr_ll`'s BUSY follows WE and RD in the same clock, so a client must not make these from BUSY without a register. `screen_rotate`, the ROM load
+  and `jtframe_mr_ddrmux` do not: Verilator on `de25_top` of cps1 and pang gives no `UNOPTFLAT` in the DDR path, and does with such a gate planted in the mux.
+- **The build** stops after the fit where nothing reads through the port (arblst, cal50, pang, rumble): synthesis removes the read queues and
+  `de25_lw.sdc` reports both. `export.py` writes `de25/sdc_messages.allow` for that case alone, as Suna8bit and Daikaiju have it.
+- cps2 can show one "unknown write data" of the SDRAM: the bench's reset for the NVRAM test falls into a write of the game. It depends on the moment
+  only (`--ddr-read 380` moves it).
+
+Builds of 2026-12-29 (setup is `hdmi_tx_clk`'s in all; hold 0.000 ns or more; port-check without findings; no 276012):
+
+| core | ALMs before | ALMs | M20K | setup |
+|---|---|---|---|---|
+| cps1 | 24,188 | 25,378 | 192 | 0.027 ns |
+| cps15 | 23,168 | 24,405 | 202 | 0.163 ns |
+| cps2 | 23,816 | 25,016 | 212 | 0.163 ns |
+| arblst | 20,403 | 20,873 | 134 | 0.146 ns |
+| cal50 | 20,513 | 20,949 | 147 | 0.146 ns |
+| pang | 18,384 | 18,851 | 86 | **-0.003 ns** |
+| rumble | 22,052 | 22,450 | 96 | 0.146 ns |
+
+pang therefore has `DE25_SEED=2` in its `[de25]` section, which `export.py` turns into the fitter's `SEED`. The result of that build
+(`jt-pang-hq3`) was not known when this was written.
 
 ## Upstream bugs found
 
@@ -345,7 +406,7 @@ Work that is known for them:
   the chip has. It probably needs the frame buffer in DDR, or RAMs without unused bits, before it fits.
 - **DDR while the game runs:** the bench answers like the board: about 457 ns to the first word of a random read, 72 ns for each
   single write.
-  - The turned picture (42 vertical cores): no pixel is lost at the game's own resolution. See framework request 5 for the rest.
+  - The turned picture (42 vertical cores): no pixel is lost at the game's own resolution. See "The turned picture with HQ2x" for the rest.
   - outrun's line frame buffer: a test pattern came back without a wrong pixel or a missed line. Only the first 22 lines or so of one frame
     were compared (7,195 pixels). A line's read ends 12 us after the line starts with the first word
     at 501 ns, and 18 us at 1850 ns; a line lasts 64 us. At 12 us per read every pixel is wrong, so the check can fail. The data were
@@ -364,8 +425,7 @@ Work that is known for them:
   and 161 M20K, with the shell's 61 up to 222 of 358.
 - **RAMs with two write ports** (line buffers, cps2's object table, the ROM cache) have one clock net on both ports, form 0.
 - **DDR** holds the ROM during the load and the turned picture. No game data are in it. cps1's turned
-  picture in simulation (2026-12-29): no pixel lost with the doubled picture, **40 % lost with HQ2x** (33,831 of 85,173). It is the
-  limit named under "Framework requests"; the DDR port is too slow for it, and the unturned picture does not use it.
+  picture has the fast DDR port, see "The turned picture with HQ2x".
 - **QSound** (cps15, cps2) is the DSP16 itself, `jtdsp16`. Its 8 kB program is loaded with the ROM.
 - **Files the user supplies.** cps1: the game's set. cps15 and cps2: also `qsound.zip` with `dl-1425.bin`. cps2: the set must hold the game's
   `.key` file; the MRA puts it in the ROM's header. The Kabuki keys of cps15 are in the MRA.
