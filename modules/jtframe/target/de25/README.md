@@ -2,9 +2,16 @@
 
 A JTFRAME target for Terasic's DE25-Nano (Intel Agilex 5), on the MiSTer framework for that board.
 
-Status: 83 of the 98 cores with a MiSTer configuration export, and each project passes the static checks and
-elaborates. 79 of them also pass a simulation of the real top. Most are built with Quartus. **No core has run on a
-board.** Six must wait for a measurement or a decision, see NOTES.md.
+**An unofficial port.** It is not made or supported by Jotego. Please report problems with a DE25-Nano build at
+https://github.com/mcfbytes/jtcores/issues, not to him. The cores and JTFRAME are his and his contributors' work.
+
+Status, 2026-12-29: 83 of the 98 cores with a MiSTer configuration export, and each project passes the static checks and
+elaborates. 77 are built with Quartus. 76 of them were loaded on one DE25-Nano and showed a good picture; the other one had
+no matching ROM set. **Only pictures were checked:** sound, controls, saves and long play were not. One build, pang, misses the
+timing of an HDMI output by 0.003 ns. Six cores wait for a measurement or a decision, see NOTES.md.
+
+The branch starts at upstream's commit b25314ad8. The changes are under the licence of the file they are in; new files are
+GPL-3.0, as JTFRAME, unless they say otherwise. `fw/` is the framework of https://github.com/mcfbytes/Template_MiSTer, with its own licences.
 
 ## Use
 
