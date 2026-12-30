@@ -56,7 +56,6 @@ class Ram(unittest.TestCase):
 
     def test_other_ports(self):
         self.check('jtframe_dual_nvram16 #(.AW(9)) u_n(.clk0(a),.clk1(b),.we1b(1\'d0),.sel_b(s));', ['u_n'], 0)
-        self.check('jtframe_sys6809_dma #(.RAM_AW(9)) u_c(.clk(a),.dma_clk(b),.dma_we(w));', [], 1)
 
 
 class Writers(unittest.TestCase):

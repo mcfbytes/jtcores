@@ -190,11 +190,7 @@ jtframe_ff u_irq(
     .sigedge  ( irq_trigger )     // signal whose edge will trigger the FF
 );
 
-`ifdef MISTER_DE25
-jtframe_sys6809_dma #(.DE25_CLK(2),.RAM_AW(12),.KONAMI(1)) u_cpu(
-`else
 jtframe_sys6809_dma #(.RAM_AW(12),.KONAMI(1)) u_cpu(
-`endif
     .rstn       ( ~rst      ),
     .clk        ( clk       ),
     .cen        ( cpu4_cen  ),   // This is normally the input clock to the CPU

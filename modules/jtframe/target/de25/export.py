@@ -34,7 +34,7 @@ NOT_HDL = {'SEPARATOR', 'CORE_OSD', 'TARGET', 'MISTER_EXTRA', 'JTFRAME_PLLSIM', 
 DE10_ONLY = {'ARCADE_SYS', 'USE_SDRAM'}
 # RAMs with two clocks: the names of their clocks and of the second port's write enable
 DUAL = {'jtframe_dual_ram': ('clk0', 'clk1', 'we1'), 'jtframe_dual_nvram': ('clk0', 'clk1', 'we_b'),
-        'jtframe_dual_nvram16': ('clk0', 'clk1', 'we1b'), 'jtframe_sys6809_dma': ('clk', 'dma_clk', 'dma_we')}
+        'jtframe_dual_nvram16': ('clk0', 'clk1', 'we1b')}
 DUAL.update({k: DUAL['jtframe_dual_ram'] for k in ('jtframe_dual_ram_cen', 'jtframe_dual_ram16', 'jtframe_dual_ram32',
                                                    'jtframe_dualwr_ram', 'jtframe_dualwr_ram16')})
 NEST = r'\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)'
@@ -349,17 +349,15 @@ class Export:
         self.jtframe('mmr', core)
         if os.path.exists(os.path.join(cfg, 'msg')):
             self.jtframe('msg', core)
-        # jt<core>_header.v is written by jtframe mra. files.yaml names it, reaches it with a * or leaves it out
-        hdl = os.path.join(CORES, core, 'hdl')
-        header = os.path.join(hdl, 'jt%s_header.v' % core)
-        uses = any(re.search(r'\bjt%s_header\b' % core, blank(read(os.path.join(hdl, f)))) for f in (os.listdir(hdl) if os.path.isdir(hdl) else ())
-                   if f.endswith(('.v', '.sv')) and f != os.path.basename(header))
-        if uses:
+        # jt<core>_header.v comes from the registers in mame2mra.toml, as bin/gen-header.sh does it for the other targets
+        header = os.path.join(CORES, core, 'hdl', 'jt%s_header.v' % core)
+        if os.path.exists(header):
+            os.remove(header)
+        toml = os.path.join(cfg, 'mame2mra.toml')
+        if os.path.exists(toml) and re.search(r'^\s*registers\s*=', read(toml), re.M):
             self.jtframe('mra', core, '--skipROM', '--skipPocket', '--skipMRA')
         self.jtframe('files', 'syn', core, '--target=de25')
         self.files = self.qip(os.path.join(self.tmp, 'files.qip'))
-        if uses and header not in self.files:
-            self.files.append(header)
         other = os.path.join(self.tmp, 'mister')
         os.mkdir(other)
         self.jtframe('files', 'syn', core, '--target=mister', cwd=other)

@@ -35,3 +35,7 @@ JTFRAME_ARY=3
 
 [mist|sidi]
 JTFRAME_SKIP
+
+[de25]
+# HQ2x on the turned picture writes 24 million pixels a second: the DDR port's fast form takes them
+MISTER_DE25_DDRAM_LL=1

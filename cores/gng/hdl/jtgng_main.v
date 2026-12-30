@@ -176,9 +176,6 @@ always @(A,bank) begin
 end
 
 jtframe_sys6809_dma #(
-`ifdef MISTER_DE25
-    .DE25_CLK   ( 0         ),
-`endif
     .RAM_AW     ( 13        ),
     .IRQFF      (  1        )
 ) u_sys6809(

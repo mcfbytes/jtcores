@@ -267,6 +267,7 @@ if [ $SKIP_COMPILE = FALSE ]; then
         # Create the QIP file
         if [ -e $CORES/$PRJ/cfg/mem.yaml ]; then jtframe mem $PRJ --target=$TARGET $LOCAL_GEN $NODBG || exit $?; fi
         jtframe mmr $PRJ
+        gen-header.sh $PRJ || exit $?
         jtframe files syn $PRJ --target=$TARGET $LOCAL_GEN || exit $?
         # Compilation
         if ! compile_quartus; then
@@ -360,9 +361,6 @@ fi
 ################# Store output file
 # Determine file extension
 case $TARGET in
-    neptuno) EXT=np1;;
-    mc2) EXT=mc2;;
-    mcp) EXT=mcp;;
     pocket) EXT=rbf_r;;
     *) EXT=rbf;;
 esac
@@ -375,7 +373,7 @@ if [ $SEED != 1 ]; then
 fi
 
 # Do not use [[ ]] in this if statement !!
-if is_mister_family || test $TARGET = neptuno; then
+if is_mister_family; then
     echo $TARGET
     RBF=$BUILDDIR/$OUTPUTDIR/$corename.rbf
 else
