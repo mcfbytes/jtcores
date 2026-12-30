@@ -80,7 +80,11 @@ always @(posedge clk, posedge rst) begin
     if( rst ) begin
         snd_rstn  <= 0;
         flip      <= 0;
+`ifdef MISTER_DE25
+        nmi_on    <= 0; // with 1, a reset that ends in vertical blank gives an NMI before the stack is set
+`else
         nmi_on    <= 1;
+`endif
         snd_latch <= 0;
     end else begin
         if( !enc ) snd_rstn <= ~snd_rst_rq;

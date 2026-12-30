@@ -377,6 +377,9 @@ Proposal for the framework, not done and not built: `PIX_TX_PS` 5724 instead of 
 
 - jt12, `hdl/jt12_top.v`: `op_result_hd` is connected at line 258 and declared at line 512. The 17 other files with
   such uses are in the `moved` line of each `EXPORT`.
+- kchamp, `jtkchamp_main.v`: reset leaves the NMI enabled (`nmi_on <= 1`). If reset ends in vertical blank, `jtframe_ff` takes the level for an
+  edge, and the NMI comes before the game has set its stack: Karate Champ shows ERROR, the VS version hangs. It strikes 9 of 64 resets spread
+  over a frame in simulation, and 1 of 20 loads on the board. It is older than the merge of 2026-12-29. Changed for this target alone: 0 at reset.
 - vigil, `jtvigil_game.v` drives `ioctl_din`, which is no port in a release build. It has no effect.
 - `jtframe_mister.sv` gives the board module the host's write strobe, which stays low in a DDR load. So only the first
   load after configuration holds the game in reset. This target does the same. The host loads a core again for each game.
