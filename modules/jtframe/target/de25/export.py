@@ -41,6 +41,8 @@ NEST = r'\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)'
 INSTANCE = re.compile(r'\b(%s)\b(\s*#\s*(%s))?\s*(\w+)\s*(%s)\s*;' % ('|'.join(sorted(DUAL, key=len, reverse=True)), NEST, NEST))
 # macros of the project file that JTFRAME does not list
 BOARD = {'MISTER_DE25'}
+# macros of the parts that read the core's DDR
+DDR_READERS = {'JTFRAME_MR_DDRLOAD', 'JTFRAME_LF_BUFFER', 'JTFRAME_MR_GAME_DDR'}
 # what comes before the start of a statement
 STATEMENT = (';', ')', 'begin', 'end', 'endcase', 'endfunction', 'endtask', 'generate', 'endgenerate', 'else')
 INCLUDE = re.compile(r'^[^/\n]*`include\s+"([^"]+)"', re.M)
@@ -581,6 +583,12 @@ class Export:
               ''.join('%s|not set|no HDL file reads it\n' % x for x in sorted(DE10_ONLY)) +
               ('JTFRAME_REGRESSION|not set|the capture for regression tests is in the MiSTer target alone\n'
                if 'JTFRAME_REGRESSION' in names else ''))
+        # the turned picture only writes: without another user of the DDR port synthesis removes ddr_ll's read queues
+        if 'MISTER_DE25_DDRAM_LL' in self.m and not DDR_READERS & set(self.m):
+            write(os.path.join(self.out, 'de25', 'sdc_messages.allow'), '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                  '# Timing messages looked at and accepted (de25/tools/sta-verdict.sh), one a line, whole\n'
+                  '# only screen_rotate uses the DDR port and it never reads: synthesis removes both read queues\n' +
+                  ''.join('de25_lw.sdc: ddr_ll FIFO %s has no entries; its read path is unbounded\n' % x for x in ('f_ar', 'f_rd')))
         return ['de25/jtframe_de25.sdc'] + out
 
     def clocks(self):

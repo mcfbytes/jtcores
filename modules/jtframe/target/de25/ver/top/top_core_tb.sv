@@ -165,10 +165,36 @@ end
 `ifdef JTFRAME_VERTICAL
 // the turned picture: a pixel is written when BUSY is low, and lost when the queue in front is full
 integer  rot_n=0, rot_lost=0;
+localparam ROT_X=`TB_FX>0 ? 2 : 1, ROT_Y=`TB_FX>0 || `TB_SCAN2X ? 2 : 1;
+// the last pixel sent to each place against the HPS memory: a pixel is { buffer, address }, 2 MB of each of the 3 buffers
+reg [ 31:0] rot_px[0:(1<<21)-1];
+reg [255:0] fb_mem[0:(1<<18)-1];
+reg         rot_on=0, rot_stop=0;
+integer     rot_seen, rot_bad, rot_deep=0;
+wire [20:0] rot_at = { `FRAME.u_rotate.i_fb, `FRAME.u_rotate.ram_addr[20:2] };
+initial for( int i=0; i<(1<<21); i=i+1 ) rot_px[i] = 0;
 always @(posedge `FRAME.u_rotate.CLK_VIDEO) begin
     if( `FRAME.u_rotate.DDRAM_WE && `FRAME.u_rotate.DDRAM_BUSY===1'b0 ) rot_n = rot_n+1;
     if( `FRAME.u_rotate.ram_wr && `FRAME.u_rotate.wq_full!==1'b0 ) rot_lost = rot_lost+1;
+    if( rot_on && ((`FRAME.u_rotate.wq_wp-`FRAME.u_rotate.wq_rp)&1023)>rot_deep )
+        rot_deep = (`FRAME.u_rotate.wq_wp-`FRAME.u_rotate.wq_rp)&1023;
+    if( `FRAME.u_rotate.ram_wr && rot_on && `FRAME.u_rotate.ram_addr[22:21]==0 )
+        rot_px[rot_at] = { 8'd1, `FRAME.u_rotate.ram_data[23:0] };
 end
+task fb_wr( input [39:0] a, input [255:0] d, input [31:0] s );  // from 0x2400_0000 of the core's DDR on
+    if( a[22:21]==0 && !rot_stop ) for( int b=0; b<32; b=b+1 ) if( s[b] ) fb_mem[{a[24:23],a[20:5]}][b*8+:8] = d[b*8+:8];
+endtask
+task check_turned;
+    begin
+        rot_on = 0; #30000 rot_stop = 1;    // the queue holds 512 pixels at most
+        rot_seen = 0; rot_bad = 0;
+        for( k=0; k<(1<<21); k=k+1 ) if( rot_px[k][24] ) begin
+            rot_seen = rot_seen+1;
+            if( fb_mem[k[20:3]][{k[2:0],5'd0}+:24]!==rot_px[k][23:0] ) rot_bad = rot_bad+1;
+        end
+        $display("  turned picture: %0d places of the memory compared, %0d wrong; %0d of 512 pixels waited at most", rot_seen, rot_bad, rot_deep);
+    end
+endtask
 `endif
 
 `ifdef TB_LFBUF
@@ -443,7 +469,12 @@ initial begin
     #0 $lastlines(dut.sys_top.emu);
 `ifdef JTFRAME_VERTICAL
     force `FRAME.u_rotate.fb_en = 3'd7;     // three whole frames set it
-    rot_n = 0; rot_lost = 0;
+    // so does its size: until then each pixel goes to nearly the same place, which ddr_ll would merge into few writes
+    // a force follows its variables, so these are constants
+    force `FRAME.u_rotate.vsz     = ROT_Y*`JTFRAME_HEIGHT;
+    force `FRAME.u_rotate.bwidth  = ROT_Y*`JTFRAME_HEIGHT+3;
+    #1 force `FRAME.u_rotate.bufsize = ROT_X*`JTFRAME_WIDTH*`FRAME.u_rotate.stride;
+    rot_n = 0; rot_lost = 0; rot_on = 1;
 `endif
     if( `TB_FX>=0 ) force `FRAME.u_arcade_video.fx = `TB_FX;
     if( `TB_SCAN2X ) force `FRAME.force_scan2x = 1'b1;
@@ -465,7 +496,12 @@ initial begin
 `ifdef JTFRAME_VERTICAL
     $display("  turned picture: %0d pixels written, %0d lost while DDR was busy", rot_n, rot_lost);
     check("the turned picture is written", rot_n>1000);
-    if( `TB_FX<=0 && !`TB_SCAN2X ) check("no pixel of the turned picture is lost", rot_lost==0);
+    check_turned;
+`ifdef MISTER_DE25_DDRAM_LL
+    check("no pixel of the turned picture is lost", rot_lost==0 && rot_bad==0);
+`else   // the plain DDR port is too slow for HQ2x
+    if( `TB_FX<=0 && !`TB_SCAN2X ) check("no pixel of the turned picture is lost", rot_lost==0 && rot_bad==0);
+`endif
 `endif
 `ifdef TB_LFBUF
     $display("  line frame buffer: %0d frames, %0d pixels seen, %0d wrong, %0d reads not started, a read ends %0d ns after the line, a write takes %0d ns",

@@ -131,11 +131,24 @@ def main():
     # the core's DDR at 0x3000_0000: the ROM that the host left there, and what the core writes
     bfm, n = re.subn(r'^(\telse) (f2s_rd = f2s_beat\(a\);)$', r"\1 if (a[39:28] == 12'h00B) f2s_rd = top_core_tb.ddr_rd(a);\n\1 \2",
                      bfm, flags=re.M)
-    bfm, k = re.subn(r'^(\t+)(if \(ix >= 0\) begin)$', r"\1if (wa[39:28] == 12'h00B) top_core_tb.ddr_wr(wa, wq_d[0], wq_s[0]);\n\1\2",
+    bfm, k = re.subn(r'^(\t+)(if \(ix >= 0\) begin)$', r"\1if (wa[39:28] == 12'h00B) top_core_tb.ddr_wr(wa, wq_d[0], wq_s[0]);\n"
+                     r"\1if (wa[39:25] == 15'h0052) top_core_tb.fb_wr(wa, wq_d[0], wq_s[0]);\n\1\2",
                      bfm, flags=re.M)
     bfm, m = re.subn(r'arq_t\.push_back\(f2s_now \+ F2S_LAT\)', 'arq_t.push_back(f2s_now + %d)' % (a.ddr_read // 10), bfm)
     bfm, w = re.subn(r'bq_t\.push_back\(f2s_now \+ F2S_LAT\)', 'bq_t.push_back(f2s_now + %d)' % (a.ddr_write // 10), bfm)
     assert (n, k, m, w) == (1, 1, 1, 1)
+    # the framework's bench HPS answers with ID 0; with MISTER_DE25_DDRAM_LL two masters share the port and tell by the ID
+    ids = (('integer     wbeat = 0;', r'\g<0>\nreg [4:0] awid_q [$], arid_q [$], b_id = 0, r_id = 0;'),
+           (r'(?<=\tif \(f2sdram_awvalid\) begin )awq_a', 'awid_q.push_back(f2sdram_awid); awq_a'),
+           (r'arq_e\.push_back\(', r'arid_q.push_back(f2sdram_arid); \g<0>'),
+           (r'b_v <= 1; (?=void)', r"\g<0>b_id <= awid_q[0]; void'(awid_q.pop_front()); "),
+           (r'r_v <= 1; (?=r_d)', r'\g<0>r_id <= arid_q[0]; '),
+           (r"void'\(arq_e\.pop_front\(\)\);", r"\g<0> void'(arid_q.pop_front());"),
+           (r'arq_e\.delete\(\);', r'\g<0> arid_q.delete(); awid_q.delete();'),
+           (r"(f2sdram_bid     = )'0", r'\1b_id'), (r"(f2sdram_rid     = )'0", r'\1r_id'))
+    for old, new in ids:
+        bfm, n = re.subn(old, new, bfm)
+        assert n == 1, old
     # the cores' DDR users outside the two areas that the framework's bench knows
     bfm = re.sub(r'^.*\$display\("  -- f2s: A[RW] outside.*$', '', bfm, flags=re.M)
     open(os.path.join(out, 'hps_subsys_bfm.sv'), 'w').write(bfm)
