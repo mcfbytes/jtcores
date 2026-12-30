@@ -52,6 +52,10 @@ JTFRAME_ARY=973
 JTFRAME_180SHIFT
 # OSD options
 
+[de25]
+# HQ2x on the turned picture writes 24 million pixels a second: the DDR port's fast form takes them
+MISTER_DE25_DDRAM_LL=1
+
 [pocket]
 JTFRAME_LOGO_NOHEX
 KABUKI_LATCH

@@ -22,3 +22,7 @@ JTFRAME_HEIGHT=240
 
 # For 'Block' game
 JTFRAME_VERTICAL
+
+[de25]
+# HQ2x on the turned picture writes 24 million pixels a second: the DDR port's fast form takes them
+MISTER_DE25_DDRAM_LL=1
